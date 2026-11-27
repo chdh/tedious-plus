@@ -2,9 +2,8 @@
 
 *Deploying scripts and all their dependencies as a single ZIP file*
 
-How to run scripts that use `tedious-plus` on any machine with Node.js.
-The scripts can be written in JavaScript (`.mjs`, `.cjs`) or TypeScript (`.mts`). TypeScript scripts are run
-directly by the type stripping of Node.js, which supports only erasable TypeScript syntax.
+This page explains how to run scripts that use `tedious-plus` on any machine with Node.js.
+The scripts can be written in JavaScript (`.mjs`, `.cjs`) or TypeScript (`.mts`, with type stripping).
 
 1. Install [Node](https://nodejs.org) version 26.8 or later, with `npm`.
 2. Download the files from this directory.

@@ -1,12 +1,12 @@
 import {suite, test, before, after} from "node:test";
-import {ConnectionPlus} from "../src/Index.ts";
+import {Connection} from "../src/Index.ts";
 import {AsyncIteratorReader} from "../src/io/AsyncReader.ts";
 import {assert} from "../src/utils/Utils.ts";
 import {connectionConfig} from "./Config.ts";
 import "./ExitWatchdog.ts";
 
 // Tests the basic functionality of the AsyncIteratorReader class.
-async function testBasic (conn: ConnectionPlus) {
+async function testBasic (conn: Connection) {
    const sql = "select 1 as i union select 2 union select 3 union select 4 order by i";
    await using iterator = conn.queryIterator(sql);
    const reader = new AsyncIteratorReader(iterator);
@@ -23,12 +23,12 @@ async function testBasic (conn: ConnectionPlus) {
 
 // Runs the basic test several times with the same connection, to verify that the connection is
 // ready for the next request after the reader has been closed.
-async function testRepeated (conn: ConnectionPlus) {
+async function testRepeated (conn: Connection) {
    for (let i = 0; i < 3; i++) {
       await testBasic(conn); }}
 
 suite("AsyncIteratorReader with DB access", () => {
-   const conn = new ConnectionPlus(connectionConfig);
+   const conn = new Connection(connectionConfig);
    before(() => conn.open());
    after(() => conn.close());
    test("basic functionality", () => testBasic(conn));

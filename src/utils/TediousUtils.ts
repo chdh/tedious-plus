@@ -215,7 +215,7 @@ export type ObjectRowMetadata = Tedious_ObjectRowMetadata;
 //--- JS value data types ------------------------------------------------------
 
 /**
-* The name of a JavaScript value data type. Used for the `dataType` option of `ConnectionPlus.queryScalar()`.
+* The name of a JavaScript value data type. Used for the `dataType` option of `Connection.queryScalar()`.
 *
 * - `"number"`, `"string"`, `"boolean"`, `"bigint"`: A value of this primitive type.
 * - `"object"`: Any object, but not `null`.

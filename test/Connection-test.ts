@@ -1,15 +1,15 @@
 import {suite, test, before, after} from "node:test";
 import * as NodeAssert from "node:assert";
 import * as Tedious from "tedious";
-import {ConnectionPlus, type ArrayRow, type ObjectRow} from "../src/Index.ts";
+import {Connection, type ArrayRow, type ObjectRow} from "../src/Index.ts";
 import {assert, toBareObject} from "../src/utils/Utils.ts";
 import {connectionConfig} from "./Config.ts";
 import {assertType, type TypeEqual} from "./TestUtils.ts";
 import "./ExitWatchdog.ts";
 
-// Tests the basic functionality of the ConnectionPlus class.
-async function testBasic (conn: ConnectionPlus) {
-   const tempTableName = "#tempTediousPlusTestConnPlus";
+// Tests the basic functionality of the Connection class.
+async function testBasic (conn: Connection) {
+   const tempTableName = "#tempTediousPlusTestConnection";
 
    // Test execSql() without parameters.
    {  const sql = `
@@ -108,7 +108,7 @@ async function testBasic (conn: ConnectionPlus) {
 
 // Verifies that a type argument without the corresponding `rowType` or `dataType` option is rejected at compile-time.
 // This function is never called. It is only checked by the compiler and exported to avoid an "unused" error.
-export async function testTypeArgWithoutOptions (conn: ConnectionPlus) {
+export async function testTypeArgWithoutOptions (conn: Connection) {
    // @ts-expect-error -- type argument without rowType option
    await conn.query<"ArrayRow">("select 1");
    // @ts-expect-error -- type argument without rowType option
@@ -118,8 +118,8 @@ export async function testTypeArgWithoutOptions (conn: ConnectionPlus) {
    // @ts-expect-error -- type argument without rowType option
    void conn.queryIterator<"ArrayRow">("select 1"); }
 
-suite("ConnectionPlus", () => {
-   const conn = new ConnectionPlus(connectionConfig);
+suite("Connection", () => {
+   const conn = new Connection(connectionConfig);
    before(() => conn.open());
    after(() => conn.close());
    test("basic functionality", () => testBasic(conn)); });

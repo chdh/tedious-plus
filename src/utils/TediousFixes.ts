@@ -56,8 +56,8 @@ export function dummyCallback() {}
 
 // Verifies that the connection options are compatible with this package.
 // Returns an error message, or `undefined` otherwise.
-export function checkConnectionOptions (connection: Tedious.Connection | undefined) : string | undefined {
-   const options = connection?.config?.options;
+export function checkConnectionOptions (tediousConnection: Tedious.Connection | undefined) : string | undefined {
+   const options = tediousConnection?.config?.options;
    if (!options) {
       return undefined; }
    if (options.useColumnNames) {
@@ -69,8 +69,8 @@ export function checkConnectionOptions (connection: Tedious.Connection | undefin
    return undefined; }
 
 // Verifies that the connection options are compatible for import/export.
-export function checkConnectionOptionsForImportExport (connection: Tedious.Connection) {
-   const options = connection.config?.options;
+export function checkConnectionOptionsForImportExport (tediousConnection: Tedious.Connection) {
+   const options = tediousConnection.config?.options;
    if (!options) {
       return; }
    if (!options.useUTC) {

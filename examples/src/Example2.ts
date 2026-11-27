@@ -1,12 +1,12 @@
-// Example for using the ConnectionPlus class.
+// Example for using the Connection class.
 
-import {ConnectionPlus} from "tedious-plus";
+import {Connection} from "tedious-plus";
 import {connectionConfig} from "./Config.ts";
 
 async function main() {
 
    // Create and open the database connection.
-   await using conn = new ConnectionPlus(connectionConfig);
+   await using conn = new Connection(connectionConfig);
    await conn.open();
 
    //--- execSql() -------------------------------------------------------------

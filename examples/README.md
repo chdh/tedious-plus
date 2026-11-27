@@ -11,5 +11,6 @@ How to run the example programs:
 Example programs:
 
 - `Example1.ts`: The minimal example from the README of the package.
-- `Example2.ts`: An overview of the methods of the `ConnectionPlus` class.
+- `Example2.ts`: An overview of the methods of the `Connection` class.
 - `Example3.ts`: An example for exporting a query result.
+- `Example4.ts`: An example for exporting a table.

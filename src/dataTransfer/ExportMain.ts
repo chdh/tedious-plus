@@ -227,7 +227,7 @@ function createFormatHandlers (options: ExportFormatOptions | undefined, metadat
 /**
 * Exports rows of tabular data, e.g. the result rows of a query, into a file.
 *
-* This is the function used by `ConnectionPlus.exportQuery()`. It can be used directly to export rows
+* This is the function used by `DataTransferConnExt.exportQuery()`. It can be used directly to export rows
 * from another source. When the export fails, the state of the output file is undefined.
 *
 * @param rowSource

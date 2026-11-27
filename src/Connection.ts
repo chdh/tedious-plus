@@ -9,12 +9,13 @@ import {getTypeName} from "./utils/Utils.ts";
 import * as TediousFixes from "./utils/TediousFixes.ts";
 import * as TediousUtils from "./utils/TediousUtils.ts";
 import {type Row, type RowType, type SqlParamDefVariants, type SqlParamDef, type RequestResult, type JsValue, type JsValueDataType, testJsValueDataType} from "./utils/TediousUtils.ts";
-import * as ExportMain from "./export/ExportMain.ts";
 import * as ConnectionPromises from "./ConnectionPromises.ts";
 import {AsyncRowIterator, type AsyncRowIteratorOptions} from "./AsyncRowIterator.ts";
+import {CatalogConnExt} from "./connExt/Catalog.ts";
+import {DataTransferConnExt} from "./connExt/DataTransfer.ts";
 
 /**
-* Options that are common to all request methods of {@link ConnectionPlus}.
+* Options that are common to all request methods of {@link Connection}.
 */
 export interface BasicRequestOptions {
 
@@ -25,12 +26,12 @@ export interface BasicRequestOptions {
    timeoutMs?:                         number; }
 
 /**
-* Options for the request methods of {@link ConnectionPlus}, including the SQL parameters.
+* Options for the request methods of {@link Connection}, including the SQL parameters.
 */
 export type CommonRequestOptions = BasicRequestOptions & SqlParamDefVariants;
 
 /**
-* Options for {@link ConnectionPlus.query} and {@link ConnectionPlus.queryRows}.
+* Options for {@link Connection.query} and {@link Connection.queryRows}.
 */
 export interface QueryOptions<RT extends RowType = RowType> extends CommonRequestOptions {
 
@@ -42,7 +43,7 @@ export interface QueryOptions<RT extends RowType = RowType> extends CommonReques
    rowType?:                           RT; }
 
 /**
-* Options for {@link ConnectionPlus.queryScalar}.
+* Options for {@link Connection.queryScalar}.
 */
 export interface QueryScalarOptions<DT extends JsValueDataType = JsValueDataType> extends CommonRequestOptions {
 
@@ -55,14 +56,9 @@ export interface QueryScalarOptions<DT extends JsValueDataType = JsValueDataType
    dataType?:                          DT; }
 
 /**
-* Options for {@link ConnectionPlus.queryIterator}.
+* Options for {@link Connection.queryIterator}.
 */
 export type QueryIteratorOptions<RT extends RowType = RowType> = QueryOptions<RT> & AsyncRowIteratorOptions<RT>;
-
-/**
-* Options for {@link ConnectionPlus.exportQuery}.
-*/
-export type ExportQueryOptions = CommonRequestOptions & ExportMain.ExportOptions;
 
 /**
 * A wrapper class for the Tedious `Connection` class.
@@ -71,17 +67,19 @@ export type ExportQueryOptions = CommonRequestOptions & ExportMain.ExportOptions
 *
 * Usage:
 * ```js
-* await using conn = new ConnectionPlus(config);
+* await using conn = new Connection(config);
 * await conn.open();
 * const rows = await conn.queryRows("select name from sys.databases");
 * ```
 */
-export class ConnectionPlus implements AsyncDisposable {
+export class Connection implements AsyncDisposable {
 
-   private _connection:                Tedious.Connection;
+   private _tediousConnection:         Tedious.Connection;
+   private _catalog?:                  CatalogConnExt;
+   private _transfer?:                 DataTransferConnExt;
 
    /**
-   * Creates a `ConnectionPlus` object. The connection is not yet opened.
+   * Creates a `Connection` object. The connection is not yet opened.
    *
    * @param configOrConnection
    *    A Tedious connection configuration, from which a new Tedious `Connection` is created,
@@ -89,15 +87,31 @@ export class ConnectionPlus implements AsyncDisposable {
    */
    public constructor (configOrConnection: Tedious.ConnectionConfiguration | Tedious.Connection) {
       if (configOrConnection instanceof Tedious.Connection) {
-         this._connection = configOrConnection; }
+         this._tediousConnection = configOrConnection; }
        else {
-         this._connection = new Tedious.Connection(configOrConnection); }}
+         this._tediousConnection = new Tedious.Connection(configOrConnection); }}
+
+   /**
+   * Catalog functions, e.g. for resolving table names and querying primary keys.
+   * See {@link CatalogConnExt}.
+   */
+   public get catalog() : CatalogConnExt {
+      this._catalog ??= new CatalogConnExt(this);
+      return this._catalog; }
+
+   /**
+   * Data transfer functions, e.g. for exporting query results and tables.
+   * See {@link DataTransferConnExt}.
+   */
+   public get transfer() : DataTransferConnExt {
+      this._transfer ??= new DataTransferConnExt(this);
+      return this._transfer; }
 
    /**
    * The underlying Tedious `Connection` object.
    */
-   public get connection() : Tedious.Connection {
-      return this._connection; }
+   public get tediousConnection() : Tedious.Connection {
+      return this._tediousConnection; }
 
    /**
    * Opens the connection to the database server.
@@ -108,7 +122,7 @@ export class ConnectionPlus implements AsyncDisposable {
    *    A promise that is resolved when the connection has been established and the login has completed.
    */
    public open() : Promise<void> {
-      return ConnectionPromises.connect(this.connection); }
+      return ConnectionPromises.connect(this.tediousConnection); }
 
    /**
    * Closes the connection.
@@ -118,7 +132,7 @@ export class ConnectionPlus implements AsyncDisposable {
    *    even if the connection has failed before.
    */
    public close() : Promise<void> {
-      return ConnectionPromises.close(this.connection); }
+      return ConnectionPromises.close(this.tediousConnection); }
 
    /**
    * Closes the connection. Called implicitly at the end of the scope of an `await using` declaration.
@@ -153,9 +167,9 @@ export class ConnectionPlus implements AsyncDisposable {
    public async execSql (sql: string, options?: CommonRequestOptions) : Promise<number> {
       const {request, hasParameters} = createRequest(sql, options);
       if (!hasParameters) {
-         return ConnectionPromises.execSqlBatch(this.connection, request); }
+         return ConnectionPromises.execSqlBatch(this.tediousConnection, request); }
        else {
-         const result = await ConnectionPromises.execSql(this.connection, request);
+         const result = await ConnectionPromises.execSql(this.tediousConnection, request);
          return result.rowCount; }}
 
    //--- query -----------------------------------------------------------------
@@ -163,7 +177,7 @@ export class ConnectionPlus implements AsyncDisposable {
    /**
    * Executes an SQL query and returns the rows of the result set, together with the row count and the metadata.
    *
-   * All rows are buffered in memory. Use {@link ConnectionPlus.queryIterator} to process large result sets.
+   * All rows are buffered in memory. Use {@link Connection.queryIterator} to process large result sets.
    *
    * Usage:
    * ```js
@@ -183,12 +197,12 @@ export class ConnectionPlus implements AsyncDisposable {
    public async query (sql: string, options?: QueryOptions<any>) : Promise<RequestResult<any>> {
       const {request} = createRequest(sql, options);
       const rowType = options?.rowType ?? "ObjectRow";
-      return ConnectionPromises.execSql(this.connection, request, rowType); }
+      return ConnectionPromises.execSql(this.tediousConnection, request, rowType); }
 
    /**
    * Executes an SQL query and returns the rows of the result set.
    *
-   * All rows are buffered in memory. Use {@link ConnectionPlus.queryIterator} to process large result sets.
+   * All rows are buffered in memory. Use {@link Connection.queryIterator} to process large result sets.
    *
    * Usage:
    * ```js
@@ -281,40 +295,7 @@ export class ConnectionPlus implements AsyncDisposable {
    public queryIterator<RT extends RowType> (sql: string, options: QueryIteratorOptions<RT> & {rowType: RT}) : AsyncRowIterator<RT>;
    public queryIterator (sql: string, options?: QueryIteratorOptions<any>) : AsyncRowIterator<any> {
       const {request} = createRequest(sql, options);
-      return ConnectionPromises.execSqlIterator(this.connection, request, options); }
-
-   //--- import/export ---------------------------------------------------------
-
-   /**
-   * Executes an SQL query and exports the rows of the result set into a file or into an entry of a ZIP archive.
-   *
-   * The rows are written as they arrive from the server, so large result sets can be exported without
-   * buffering them in memory. The output format is JSON Lines (JSONL), with one line per row
-   * (see {@link ExportMain.ExportFormatTypeJsonlOptions}).
-   *
-   * Usage:
-   * ```js
-   * await conn.exportQuery("select * from t1", {output: {type: "file", path: "t1.jsonl"}});
-   * await conn.exportQuery("select * from t2", {output: {type: "zip", zipPath: "export.zip", entryName: "t2.jsonl", ifExists: "addEntry"}});
-   * ```
-   *
-   * The Tedious connection option `useUTC` must not be set to `false`.
-   *
-   * When the export fails, the state of the output file is undefined. It may be incomplete or invalid.
-   *
-   * @param sql
-   *    The SQL query to be executed.
-   * @param options
-   *    The output file, optional settings for the columns and the format, request options and SQL parameters.
-   * @returns
-   *    A promise for the number of rows exported. The promise is rejected when the query or the export fails.
-   */
-   public async exportQuery (sql: string, options: ExportQueryOptions) : Promise<number> {
-      TediousFixes.checkConnectionOptionsForImportExport(this.connection);
-      await using iterator = this.queryIterator(sql, {...options, rowType: "ArrayRow"});
-      const metadata = await iterator.getMetadata();
-      const rowCount = await ExportMain.exportRows(iterator, metadata, options);
-      return rowCount; }}
+      return ConnectionPromises.execSqlIterator(this.tediousConnection, request, options); }}
 
 //--- Helper functions ---------------------------------------------------------
 

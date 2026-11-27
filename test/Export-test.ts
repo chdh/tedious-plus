@@ -3,7 +3,7 @@ import * as NodeAssert from "node:assert";
 import * as NodeFs from "node:fs/promises";
 import * as NodeOs from "node:os";
 import * as NodePath from "node:path";
-import {ConnectionPlus} from "../src/Index.ts";
+import {Connection} from "../src/Index.ts";
 import {assert} from "../src/utils/Utils.ts";
 import {connectionConfig} from "./Config.ts";
 import "./ExitWatchdog.ts";
@@ -14,7 +14,7 @@ const tempTableName = "#tempTediousPlusTestExport";
 // Nullable and non-nullable variants are used, because SQL Server sends nullable columns with different
 // data types (e.g. `IntN` instead of `BigInt`, `DateTimeN` instead of `DateTime`).
 // The first row contains values, the second row contains NULL values in the nullable columns.
-async function createTestTable (conn: ConnectionPlus) {
+async function createTestTable (conn: Connection) {
    const sql = `
       drop table if exists ${tempTableName};
       create table ${tempTableName} (
@@ -58,10 +58,10 @@ async function verifyFileContent (filePath: string, expectedValues: unknown[]) {
    NodeAssert.strictEqual(content, expectedContent); }
 
 // Tests the conversion of the column values of all supported data types, with the default object row shape.
-async function testValueConversion (conn: ConnectionPlus, tempDir: string) {
+async function testValueConversion (conn: Connection, tempDir: string) {
    await createTestTable(conn);
    const filePath = NodePath.join(tempDir, "values.jsonl");
-   const rowCount = await conn.exportQuery(`select * from ${tempTableName} order by id`, {
+   const rowCount = await conn.transfer.exportQuery(`select * from ${tempTableName} order by id`, {
       columns: {omitRowversion: true},
       output:  {type: "file", path: filePath} });
    assert(rowCount == 2);
@@ -104,9 +104,9 @@ async function testValueConversion (conn: ConnectionPlus, tempDir: string) {
    await conn.execSql(`drop table ${tempTableName}`); }
 
 // Tests the array row shape with the header line, and the case-insensitive ordering of the columns by name.
-async function testArrayRowShape (conn: ConnectionPlus, tempDir: string) {
+async function testArrayRowShape (conn: Connection, tempDir: string) {
    const filePath = NodePath.join(tempDir, "arrays.jsonl");
-   const rowCount = await conn.exportQuery("select 2 as b, 1 as A, 3 as c", {
+   const rowCount = await conn.transfer.exportQuery("select 2 as b, 1 as A, 3 as c", {
       columns: {orderByName: true},
       format:  {type: "jsonl", rowShape: "array"},
       output:  {type: "file", path: filePath} });
@@ -116,8 +116,57 @@ async function testArrayRowShape (conn: ConnectionPlus, tempDir: string) {
       [1, 2, 3] ];
    await verifyFileContent(filePath, expectedLines); }
 
+// Creates a table for testing exportTable().
+// The primary key (c, A desc) differs from the column order and from the insertion order of the rows.
+async function createTableExportTestTable (conn: Connection, tableName: string) {
+   const sql = `
+      drop table if exists ${tableName};
+      create table ${tableName} (
+         b                    int                  not null,
+         A                    int                  not null,
+         rowVer               rowversion,
+         c                    varchar(10)          not null,
+         primary key (c, A desc));
+      insert into ${tableName} (b, A, c) values
+         (1, 1, 'y'),
+         (2, 2, 'x'),
+         (3, 1, 'x'),
+         (4, 3, 'x');`;
+   await conn.execSql(sql); }
+
+// Tests exportTable() with the default options: Rows in primary key order, columns ordered by name and without rowversion.
+async function testTableExport (conn: Connection, tempDir: string, tableName: string, fileName: string) {
+   await createTableExportTestTable(conn, tableName);
+   const filePath = NodePath.join(tempDir, fileName);
+   const rowCount = await conn.transfer.exportTable(tableName, {
+      output: {type: "file", path: filePath} });
+   assert(rowCount == 4);
+   /* eslint-disable @typescript-eslint/naming-convention -- the column name "A" tests the case-insensitive ordering */
+   const expectedRows = [
+      {A: 3, b: 4, c: "x"},
+      {A: 2, b: 2, c: "x"},
+      {A: 1, b: 3, c: "x"},
+      {A: 1, b: 1, c: "y"} ];
+   /* eslint-enable @typescript-eslint/naming-convention */
+   await verifyFileContent(filePath, expectedRows);
+   await conn.catalog.dropTable(tableName); }
+
+// Tests exportTable() for a table without a primary key. The order of the rows is undefined in this case.
+async function testTableExportWithoutPrimaryKey (conn: Connection, tempDir: string) {
+   const tableName = "#tempTediousPlusTestExportNoPk";
+   const sql = `
+      drop table if exists ${tableName};
+      create table ${tableName} (i int);
+      insert into ${tableName} values (1), (2), (3);`;
+   await conn.execSql(sql);
+   const filePath = NodePath.join(tempDir, "tableNoPk.jsonl");
+   const rowCount = await conn.transfer.exportTable(tableName, {
+      output: {type: "file", path: filePath} });
+   assert(rowCount == 3);
+   await conn.catalog.dropTable(tableName); }
+
 suite("Export", () => {
-   const conn = new ConnectionPlus(connectionConfig);
+   const conn = new Connection(connectionConfig);
    let tempDir: string;
    before(async () => {
       const tempDirPrefix = NodePath.join(NodeOs.tmpdir(), "tedious-plus-test-");
@@ -127,4 +176,7 @@ suite("Export", () => {
       await conn.close();
       await NodeFs.rm(tempDir, {recursive: true, force: true}); });
    test("value conversion", () => testValueConversion(conn, tempDir));
-   test("array row shape", () => testArrayRowShape(conn, tempDir)); });
+   test("array row shape", () => testArrayRowShape(conn, tempDir));
+   test("table export", () => testTableExport(conn, tempDir, "#tempTediousPlusTestExportTable", "table.jsonl"));
+   test("table export from another database", () => testTableExport(conn, tempDir, "tempdb.dbo.tediousPlusTestExportTable", "tableOtherDb.jsonl"));
+   test("table export without primary key", () => testTableExportWithoutPrimaryKey(conn, tempDir)); });

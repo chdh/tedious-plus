@@ -26,30 +26,30 @@ export class ConnectionMonitor {
       // This map is used to associate `Connection` objects with `ConnectionMonitor` objects.
 
    // A single monitor object is attached to each connection object.
-   public static attach (connection: Tedious.Connection) : ConnectionMonitor {
-      let monitor = this.map.get(connection);
+   public static attach (tediousConnection: Tedious.Connection) : ConnectionMonitor {
+      let monitor = this.map.get(tediousConnection);
       if (monitor) {
          return monitor; }
-      monitor = new ConnectionMonitor(connection);
-      this.map.set(connection, monitor);
+      monitor = new ConnectionMonitor(tediousConnection);
+      this.map.set(tediousConnection, monitor);
       return monitor; }
 
    // Verifies that the connection is open. Throws an error otherwise.
-   public static verifyIsOpen (connection: Tedious.Connection) {
-      const monitor = ConnectionMonitor.attach(connection);
+   public static verifyIsOpen (tediousConnection: Tedious.Connection) {
+      const monitor = ConnectionMonitor.attach(tediousConnection);
       monitor.verifyIsOpen(); }
 
    //--- Instance --------------------------------------------------------------
 
-   private connection:                 Tedious.Connection;
+   private tediousConnection:          Tedious.Connection;
    private errorObj:                   Error | undefined;                      // set when a fatal connection error occurred
    private hasEnded:                   boolean = false;                        // true = connection has ended
    public  endPromise:                 PromiseWithResolvers<void>;
 
-   private constructor (connection: Tedious.Connection) {
-      this.connection = connection;
+   private constructor (tediousConnection: Tedious.Connection) {
+      this.tediousConnection = tediousConnection;
       this.endPromise = Promise.withResolvers();
-      if (connection.closed) {                                                 // (warning: `closed` is a private field)
+      if (tediousConnection.closed) {                                          // (warning: `closed` is a private field)
          this.hasEnded = true;
          this.endPromise.resolve(); }
       this.addEventListeners(); }
@@ -68,8 +68,8 @@ export class ConnectionMonitor {
    // after `end` (e.g. on socket errors). Without a listener, the process would crash with an unhandled
    // `error` event.
    private addEventListeners() {
-      this.connection.addListener("error", this.errorEventHandler);
-      this.connection.addListener("end", this.endEventHandler); }
+      this.tediousConnection.addListener("error", this.errorEventHandler);
+      this.tediousConnection.addListener("end", this.endEventHandler); }
 
    private errorEventHandler = (error: Error) => {
       this.errorObj ??= error ?? new Error("Unspecified connection error."); };
@@ -173,18 +173,18 @@ class RequestMonitor<RT extends RowType = RowType> {
 * when the application has not registered its own `error` listener.
 * Instead, the error is thrown by the next function of this module that is called for the connection.
 *
-* @param connection
+* @param tediousConnection
 *    A newly created Tedious connection that has not yet been connected.
 * @returns
 *    A promise that is resolved when the connection has been established and the login has completed.
 */
-export async function connect (connection: Tedious.Connection) : Promise<void> {
-   const optionsErrorMsg = TediousFixes.checkConnectionOptions(connection);
+export async function connect (tediousConnection: Tedious.Connection) : Promise<void> {
+   const optionsErrorMsg = TediousFixes.checkConnectionOptions(tediousConnection);
    if (optionsErrorMsg) {
       throw new Error(optionsErrorMsg); }
-   ConnectionMonitor.attach(connection);
+   ConnectionMonitor.attach(tediousConnection);
    const promise: PromiseWithResolvers<void> = Promise.withResolvers();
-   connection.connect(connectCallback);
+   tediousConnection.connect(connectCallback);
    return promise.promise;
    function connectCallback (err?: Error) {
       if (err) {
@@ -201,15 +201,15 @@ export async function connect (connection: Tedious.Connection) : Promise<void> {
 * Connection errors are ignored. The returned promise is always resolved, even if the connection
 * has failed before.
 *
-* @param connection
+* @param tediousConnection
 *    The Tedious connection to be closed.
 * @returns
 *    A promise that is resolved when the connection has ended.
 *    If the connection is already closed, the promise is resolved immediately.
 */
-export async function close (connection: Tedious.Connection) : Promise<void> {
-   const monitor = ConnectionMonitor.attach(connection);
-   connection.close();
+export async function close (tediousConnection: Tedious.Connection) : Promise<void> {
+   const monitor = ConnectionMonitor.attach(tediousConnection);
+   tediousConnection.close();
    return monitor.endPromise.promise; }
 
 /**
@@ -226,19 +226,19 @@ export async function close (connection: Tedious.Connection) : Promise<void> {
 * console.log(result.rows);
 * ```
 *
-* @param connection
+* @param tediousConnection
 *    An open Tedious connection.
 * @param request
 *    The Tedious request to be executed.
 * @returns
 *    A promise for the result of the request. The promise is rejected when the request fails.
 */
-export function execSql (connection: Tedious.Connection, request: Tedious.Request) : Promise<RequestResult<"ObjectRow">>;
-export function execSql<RT extends RowType> (connection: Tedious.Connection, request: Tedious.Request, rowType: RT) : Promise<RequestResult<RT>>;
-export async function execSql (connection: Tedious.Connection, request: Tedious.Request, rowType: RowType = "ObjectRow") : Promise<RequestResult<RowType>> {
-   ConnectionMonitor.verifyIsOpen(connection);
+export function execSql (tediousConnection: Tedious.Connection, request: Tedious.Request) : Promise<RequestResult<"ObjectRow">>;
+export function execSql<RT extends RowType> (tediousConnection: Tedious.Connection, request: Tedious.Request, rowType: RT) : Promise<RequestResult<RT>>;
+export async function execSql (tediousConnection: Tedious.Connection, request: Tedious.Request, rowType: RowType = "ObjectRow") : Promise<RequestResult<RowType>> {
+   ConnectionMonitor.verifyIsOpen(tediousConnection);
    const requestMonitor = new RequestMonitor<RowType>(request, rowType);
-   connection.execSql(request);
+   tediousConnection.execSql(request);
    return requestMonitor.getResult(); }
 
 /**
@@ -258,7 +258,7 @@ export async function execSql (connection: Tedious.Connection, request: Tedious.
 * }
 * ```
 *
-* @param connection
+* @param tediousConnection
 *    An open Tedious connection.
 * @param request
 *    The Tedious request to be executed.
@@ -268,12 +268,12 @@ export async function execSql (connection: Tedious.Connection, request: Tedious.
 *    An iterator for the result rows. When the request fails, the error is thrown within the
 *    `for await` loop.
 */
-export function execSqlIterator (connection: Tedious.Connection, request: Tedious.Request, options?: AsyncRowIteratorOptions<"ObjectRow">) : AsyncRowIterator<"ObjectRow">;
-export function execSqlIterator<RT extends RowType> (connection: Tedious.Connection, request: Tedious.Request, options: AsyncRowIteratorOptions<RT> & {rowType: RT}) : AsyncRowIterator<RT>;
-export function execSqlIterator (connection: Tedious.Connection, request: Tedious.Request, options?: AsyncRowIteratorOptions) : AsyncRowIterator<any> {
-   ConnectionMonitor.verifyIsOpen(connection);
+export function execSqlIterator (tediousConnection: Tedious.Connection, request: Tedious.Request, options?: AsyncRowIteratorOptions<"ObjectRow">) : AsyncRowIterator<"ObjectRow">;
+export function execSqlIterator<RT extends RowType> (tediousConnection: Tedious.Connection, request: Tedious.Request, options: AsyncRowIteratorOptions<RT> & {rowType: RT}) : AsyncRowIterator<RT>;
+export function execSqlIterator (tediousConnection: Tedious.Connection, request: Tedious.Request, options?: AsyncRowIteratorOptions) : AsyncRowIterator<any> {
+   ConnectionMonitor.verifyIsOpen(tediousConnection);
    const iterator = new AsyncRowIterator<RowType>(request, options);
-   connection.execSql(request);
+   tediousConnection.execSql(request);
    return iterator; }
 
 /**
@@ -287,16 +287,16 @@ export function execSqlIterator (connection: Tedious.Connection, request: Tediou
 *
 * SQL parameters are not supported with `execSqlBatch()`.
 *
-* @param connection
+* @param tediousConnection
 *    An open Tedious connection.
 * @param request
 *    The Tedious request to be executed.
 * @returns
 *    A promise for the number of rows affected, or 0. The promise is rejected when the request fails.
 */
-export async function execSqlBatch (connection: Tedious.Connection, request: Tedious.Request) : Promise<number> {
-   ConnectionMonitor.verifyIsOpen(connection);
+export async function execSqlBatch (tediousConnection: Tedious.Connection, request: Tedious.Request) : Promise<number> {
+   ConnectionMonitor.verifyIsOpen(tediousConnection);
    const requestMonitor = new RequestMonitor(request);
-   connection.execSqlBatch(request);
+   tediousConnection.execSqlBatch(request);
    const result = await requestMonitor.getResult();
    return result.rowCount; }

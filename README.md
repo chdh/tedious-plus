@@ -13,11 +13,14 @@ This is an unofficial add-on package. It is not affiliated with the Tedious proj
 
 Implemented so far:
 
-- **`ConnectionPlus`:** A wrapper class for a Tedious connection with promise-based methods:
+- **`Connection`:** A wrapper class for a Tedious connection with promise-based methods:
   - `execSql()` for SQL code that does not return a result set.
   - `query()`, `queryRows()` and `queryScalar()` for queries whose result is buffered in memory.
   - `queryIterator()` for processing large result sets row by row with a `for await` loop.
-  - `exportQuery()` for exporting a query result into a JSON Lines (JSONL) file or into an entry of a ZIP archive.
+- **Data export** (`conn.transfer`): `exportQuery()` and `exportTable()` for exporting a query result or
+  a table into a JSON Lines (JSONL) file or into an entry of a ZIP archive.
+- **Catalog functions** (`conn.catalog`): Resolving table names, querying the primary key of a table
+  and dropping tables.
 - **SQL parameters:** Parameters can be passed as an object (e.g. `{params: {id: 123}}`) or as an array
   of values. The SQL data types are derived from the values. Alternatively, full parameter definitions
   with explicit data types can be passed.
@@ -37,7 +40,7 @@ Planned:
 
 ```ts
 import {type ConnectionConfiguration} from "tedious";
-import {ConnectionPlus} from "tedious-plus";
+import {Connection} from "tedious-plus";
 
 const connectionConfig: ConnectionConfiguration = {
    server: "localhost",
@@ -48,7 +51,7 @@ const connectionConfig: ConnectionConfiguration = {
    options: {database: "myDatabase"}
 };
 
-await using conn = new ConnectionPlus(connectionConfig);
+await using conn = new Connection(connectionConfig);
 await conn.open();
 const iterator = conn.queryIterator("select name from sys.databases");
 for await (const row of iterator) {
@@ -65,11 +68,13 @@ const name = await conn.queryScalar("select name from t1 where id = @id",
    {params: {id: 123}, dataType: "string"});
 ```
 
-Export of a query result into a JSONL file:
+Export of a query result and of a table into JSONL files:
 
 ```ts
-const rowCount = await conn.exportQuery("select * from t1",
+await conn.transfer.exportQuery("select * from t1 where id < 1000",
    {output: {type: "file", path: "t1.jsonl"}});
+await conn.transfer.exportTable("dbo.t2",
+   {output: {type: "file", path: "t2.jsonl"}});
 ```
 
 More examples can be found in the [examples](https://github.com/chdh/tedious-plus/tree/main/examples) directory.
@@ -89,9 +94,11 @@ directory for details.
 | Module | Description |
 | ------ | ------ |
 | [AsyncRowIterator](https://github.com/chdh/tedious-plus/wiki/AsyncRowIterator) | This module provides an `AsyncIterator` for reading the result rows of a Tedious `Request`. |
-| [ConnectionPlus](https://github.com/chdh/tedious-plus/wiki/ConnectionPlus) | This module provides an enhanced `Connection` for communicating with the database server. |
+| [Connection](https://github.com/chdh/tedious-plus/wiki/Connection) | This module provides an enhanced `Connection` for communicating with the database server. |
 | [ConnectionPromises](https://github.com/chdh/tedious-plus/wiki/ConnectionPromises) | Promisified wrappers for the methods of the Tedious `Connection` class. |
-| [export/ExportMain](https://github.com/chdh/tedious-plus/wiki/export.ExportMain) | Main module for database data export. It provides the export options and the main export function. |
+| [connExt/Catalog](https://github.com/chdh/tedious-plus/wiki/connExt.Catalog) | Catalog functions for tables, e.g. for resolving table names and querying primary keys. |
+| [connExt/DataTransfer](https://github.com/chdh/tedious-plus/wiki/connExt.DataTransfer) | Data transfer functions, e.g. for exporting query results and tables. |
+| [dataTransfer/ExportMain](https://github.com/chdh/tedious-plus/wiki/dataTransfer.ExportMain) | Main module for database data export. It provides the export options and the main export function. |
 | [Index](https://github.com/chdh/tedious-plus/wiki/Index) | Main package exports. |
 | [utils/TediousUtils](https://github.com/chdh/tedious-plus/wiki/utils.TediousUtils) | Types and utility functions for result set rows, metadata, value data types and SQL parameters. |
 | [utils/Utils](https://github.com/chdh/tedious-plus/wiki/utils.Utils) | General utilities for this package. |
@@ -111,8 +118,9 @@ directory for details.
 The API of this package is organized in layers. Each layer builds on the layer below it.
 The layers can be combined, and the Tedious API can still be used directly where needed.
 
-- **`ConnectionPlus`** (highest layer): A class that wraps a Tedious connection and provides
-  convenient methods. Most applications will only need this layer.
+- **`Connection`** (highest layer): A class that wraps a Tedious connection and provides
+  convenient methods. Further functions are grouped by topic in the connection extensions
+  `conn.catalog` and `conn.transfer`. Most applications will only need this layer.
 - **`ConnectionPromises`**: Promisified functions for a Tedious `Connection`, e.g. `connect()`,
   `execSql()` and `execSqlIterator()`. They take Tedious `Connection` and `Request` objects as
   parameters.

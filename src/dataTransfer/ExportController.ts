@@ -54,7 +54,7 @@ export interface ExportControllerOptions {
 * Controls the export of rows of tabular data into an output file.
 *
 * This is the format-independent part of the export. The format-specific functions are passed with the options.
-* Applications normally use `ConnectionPlus.exportQuery()` instead of this class.
+* Applications normally use `Connection.transfer.exportQuery()` instead of this class.
 */
 export class ExportController {
 
