@@ -5,6 +5,7 @@
 */
 
 import {type Connection} from "../Connection.ts";
+import {type ArrayRowMetadata} from "../utils/TediousUtils.ts";
 
 const maxIdentifierLength = 128;
 
@@ -157,7 +158,7 @@ export class CatalogConnExt {
          return this.resolveTable(table); }
       return table; }
 
-   //--- Primary key -----------------------------------------------------------
+   //--- Primary key and columns -----------------------------------------------
 
    /**
    * Returns the primary key columns of a table, in the order of the key.
@@ -198,6 +199,22 @@ export class CatalogConnExt {
    public async getPrimaryKeyColumnsSql (table: TableRef) : Promise<string> {
       const cols = await this.getPrimaryKeyColumns(table);
       return genSqlForIndexColumns(cols); }
+
+   /**
+   * Returns the column metadata of a table, in the same format as the metadata of a query result.
+   *
+   * The metadata is retrieved by executing `select top 0 * from <table>`.
+   *
+   * @param table
+   *    The table name or a resolved table.
+   * @returns
+   *    A promise for the column metadata, in the order of the table columns.
+   */
+   public async getColumnMetadata (table: TableRef) : Promise<ArrayRowMetadata> {
+      const resolvedTable = await this.toResolvedTable(table);
+      const sql = `select top 0 * from ${resolvedTable.quotedName}`;
+      const res = await this.connection.query(sql);
+      return res.metadata; }
 
    //--- Drop ------------------------------------------------------------------
 

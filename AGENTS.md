@@ -29,6 +29,9 @@ replaced by Node.js Web Streams. Whether they will be moved into a separate pack
 - Some functions that return a `Promise` are declared `async` even when they don't contain an `await`.
   This has the purpose that exceptions occurring synchronously within the function are wrapped
   into the returned promise and are not delivered synchronously.
+- Support the normal use cases, not exotic ones. Don't add complexity to handle situations that hardly
+  occur in practice (e.g. column names that differ only in case). Users with such special needs can use
+  the lower-level Tedious API directly.
 - The `examples` directory must remain stand-alone. Users download it separately (see `examples/README.md`)
   and use the published `tedious-plus` package. Nothing in it may reference the rest of the project
   (no `paths` mappings to `../src`, no shared tsconfig, etc.), and the project's build and lint
@@ -78,6 +81,19 @@ The following known and accepted issues should not be reported in code reviews:
   entry fails (in tests, the existing entries remain intact). This is documented and accepted, because a failed
   export is normally restarted as a whole. Only report it again if the Node.js documentation of
   `ZipFile.addEntry()` changes in this respect.
+- Connection.ts: `bulkLoad()` does not handle the collations of `char`/`varchar`/`text` columns. Tedious encodes
+  the values with the collation of the current database (`connection.databaseCollation`) and generates the
+  `insert bulk` statement without a `COLLATE` clause. Characters that are not representable in the code page
+  of the current database are lost, even if the target column (e.g. with a `_UTF8` collation, in another database
+  or in a temporary table) could store them. A workaround would need the collation names (from `sys.columns`),
+  the internal field `BulkLoad.columns[i].collation` and a `COLLATE` clause in the column declarations. This is
+  primarily the responsibility of the Tedious package (missing `collation` option in `BulkLoad.addColumn()`).
+  It is accepted, because `nvarchar` is normally used for such columns.
+- Connection.ts: The following issues of `bulkLoad()` are deferred:
+  - `"*"` also selects computed columns and `rowversion` columns, which cannot be loaded, so the bulk load fails.
+    (That `"*"` includes the identity column is intended: the identity values of the rows are kept.)
+  - Column data types that Tedious does not support for bulk load (`xml`, CLR types such as `geography`
+    or `hierarchyid`, `sql_variant`) give the unclear Tedious error "not implemented" without the column name.
 - README.md: The module table between the `API-MODULES:START` and `API-MODULES:END` markers is generated
   from the wiki pages by `node build.js updateWiki`. Don't edit it manually.
 - Ignore the `wiki` and `apiDoc` directories.

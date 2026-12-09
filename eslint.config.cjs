@@ -30,6 +30,10 @@ const namingOptions = [
       selector: "objectLiteralProperty",
       filter: { regex: "^__proto__$", match: true },
       format: null },
+   {
+      selector: "objectLiteralProperty",
+      filter: { regex: "^\\d+$", match: true },                                    // numeric property names, e.g. {1: a, 2: b}
+      format: null },
    ];
 
 const rules = {

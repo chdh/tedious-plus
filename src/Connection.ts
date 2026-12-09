@@ -5,10 +5,11 @@
 */
 
 import * as Tedious from "tedious";
-import {getTypeName} from "./utils/Utils.ts";
+import * as Utils from "./utils/Utils.ts";
 import * as TediousFixes from "./utils/TediousFixes.ts";
+import {type Tedious_DataType, type Tedious_BulkLoadRow, type Tedious_BulkLoadOptions, type Tedious_BulkLoadColumnOptions, type Tedious_ColumnMetadata} from "./utils/TediousFixes.ts";
 import * as TediousUtils from "./utils/TediousUtils.ts";
-import {type Row, type RowType, type SqlParamDefVariants, type SqlParamDef, type RequestResult, type JsValue, type JsValueDataType, testJsValueDataType} from "./utils/TediousUtils.ts";
+import {type Row, type RowType, type SqlParamDefVariants, type SqlParamDef, type RequestResult, type JsValue, type JsValueDataType, testJsValueDataType, type ArrayRowMetadata} from "./utils/TediousUtils.ts";
 import * as ConnectionPromises from "./ConnectionPromises.ts";
 import {AsyncRowIterator, type AsyncRowIteratorOptions} from "./AsyncRowIterator.ts";
 import {CatalogConnExt} from "./connExt/Catalog.ts";
@@ -59,6 +60,14 @@ export interface QueryScalarOptions<DT extends JsValueDataType = JsValueDataType
 * Options for {@link Connection.queryIterator}.
 */
 export type QueryIteratorOptions<RT extends RowType = RowType> = QueryOptions<RT> & AsyncRowIteratorOptions<RT>;
+
+/**
+* Options for {@link Connection.bulkLoad}.
+*
+* In addition to `timeoutMs`, the Tedious bulk load options can be specified
+* (`checkConstraints`, `fireTriggers`, `keepNulls`, `lockTable`, `order`).
+*/
+export type BulkLoadOptions = Tedious_BulkLoadOptions & BasicRequestOptions;
 
 /**
 * A wrapper class for the Tedious `Connection` class.
@@ -254,7 +263,7 @@ export class Connection implements AsyncDisposable {
       if (dataType && !testJsValueDataType(value, dataType)) {
          if (value === null) {
             throw new Error(`The query returned no value or NULL, which does not match the data type "${dataType}".`); }
-         throw new Error(`Scalar value of type "${getTypeName(value)}" does not match the data type "${dataType}".`); }
+         throw new Error(`Scalar value of type "${Utils.getTypeName(value)}" does not match the data type "${dataType}".`); }
       return value; }
 
    // Returns the first value of the first row of the result set, or `null` if there is no such value.
@@ -295,7 +304,42 @@ export class Connection implements AsyncDisposable {
    public queryIterator<RT extends RowType> (sql: string, options: QueryIteratorOptions<RT> & {rowType: RT}) : AsyncRowIterator<RT>;
    public queryIterator (sql: string, options?: QueryIteratorOptions<any>) : AsyncRowIterator<any> {
       const {request} = createRequest(sql, options);
-      return ConnectionPromises.execSqlIterator(this.tediousConnection, request, options); }}
+      return ConnectionPromises.execSqlIterator(this.tediousConnection, request, options); }
+
+   //--- bulkLoad --------------------------------------------------------------
+
+   /**
+   * Inserts rows into a table using the bulk load mechanism of SQL Server.
+   *
+   * The data types of the columns are taken from the table definition.
+   *
+   * Usage:
+   * ```js
+   * const rows = [[1, "abc"], [2, "def"]];
+   * const rowCount = await conn.bulkLoad("t1", "id, name", rows);
+   * ```
+   *
+   * @param tableName
+   *    The name of the table, e.g. `t1`, `dbo.t1` or `#t1`. See {@link CatalogConnExt.resolveTable}.
+   * @param columnNames
+   *    The names of the columns to be loaded, as an array or as a comma-separated list,
+   *    or `"*"` for all columns of the table. The names are case-insensitive.
+   * @param rows
+   *    The rows to be inserted, as a synchronous or asynchronous iterable (e.g. an array or an async generator).
+   *    Each row is either an array of column values in the order of `columnNames`, or an object with the
+   *    column names as keys, as specified in `columnNames`.
+   * @param options
+   *    Optional request options and Tedious bulk load options.
+   * @returns
+   *    A promise for the number of rows inserted. The promise is rejected when the bulk load fails,
+   *    including when the row source throws an error.
+   */
+   public async bulkLoad (tableName: string, columnNames: string[] | string,
+         rows: AsyncIterable<Tedious_BulkLoadRow> | Iterable<Tedious_BulkLoadRow>,
+         options?: BulkLoadOptions) : Promise<number> {
+      const bulkLoad = await createBulkLoad(this, tableName, columnNames, options);
+      const rowCount = await ConnectionPromises.execBulkLoad(this.tediousConnection, bulkLoad, rows);
+      return rowCount; }}
 
 //--- Helper functions ---------------------------------------------------------
 
@@ -312,3 +356,53 @@ function createRequest (sql: string, options?: CommonRequestOptions) {
 function addRequestParameters (request: Tedious.Request, paramDefs: SqlParamDef[]) {
    for (const pd of paramDefs) {
       request.addParameter(pd.name, pd.type, pd.value, {length: pd.length, precision: pd.precision, scale: pd.scale}); }}
+
+async function createBulkLoad (conn: Connection, tableName: string, columnNames: string[] | string, options?: BulkLoadOptions) : Promise<Tedious.BulkLoad> {
+   const resolvedTable = await conn.catalog.resolveTable(tableName);
+   const bulkLoad = conn.tediousConnection.newBulkLoad(resolvedTable.quotedName, options ?? {}, TediousFixes.dummyCallback);
+   if (options?.timeoutMs !== undefined) {
+      bulkLoad.setTimeout(options.timeoutMs); }
+   const tableCols = await conn.catalog.getColumnMetadata(resolvedTable);
+   const bulkLoadCols = createBulkLoadColumnDefs(tableCols, columnNames, tableName);
+   for (const col of bulkLoadCols) {
+      bulkLoad.addColumn(col.columnName, col.dataType, col); }
+   return bulkLoad; }
+
+interface BulkLoadColumnDef extends Tedious_BulkLoadColumnOptions {
+   columnName:                         string;
+   dataType:                           Tedious_DataType; }
+
+function createBulkLoadColumnDefs (tableCols: ArrayRowMetadata, columnNames: string[] | string, tableName: string) : BulkLoadColumnDef[] {
+   const colNames =
+         (columnNames === "*") ? tableCols.map(e => e.colName) :
+         !Array.isArray(columnNames) ? Utils.splitComaSeparatedList(columnNames) :
+         columnNames;
+   const tableColsMap = createLowerCaseColumnMap(tableCols);
+   const n = colNames.length;
+   const bulkLoadCols: BulkLoadColumnDef[] = Array(n);
+   for (let i = 0; i < n; i++) {
+      const columnName = colNames[i];
+      const tableCol = tableColsMap.get(columnName.toLowerCase());
+      if (!tableCol) {
+         throw new Error(`Column "${columnName}" not found in table "${tableName}".`); }
+      bulkLoadCols[i] = createBulkLoadColumnDef(tableCol, columnName); }
+   return bulkLoadCols; }
+
+// Creates a map for a case-insensitive lookup of columns by name. The keys are the column names in lower case.
+function createLowerCaseColumnMap (tableCols: ArrayRowMetadata) : Map<string, Tedious_ColumnMetadata> {
+   const map = new Map<string, Tedious_ColumnMetadata>();
+   for (const col of tableCols) {
+      map.set(col.colName.toLowerCase(), col); }
+   return map; }
+
+// `objName` is the property name of the column value in object rows.
+function createBulkLoadColumnDef (meta: Tedious_ColumnMetadata, objName: string) : BulkLoadColumnDef {
+   const dataType = TediousFixes.convertNullableDataType(meta.type, meta.dataLength);
+   return {
+      columnName:  meta.colName,
+      dataType:    dataType,
+      objName:     objName,
+      length:      TediousFixes.convertDataLengthToTypeLength(meta.dataLength, dataType),
+      precision:   meta.precision,
+      scale:       meta.scale,
+      nullable:    TediousFixes.isNullable(meta) }; }

@@ -167,16 +167,21 @@ async function testTableExportWithoutPrimaryKey (conn: Connection, tempDir: stri
 
 suite("Export", () => {
    const conn = new Connection(connectionConfig);
-   let tempDir: string;
+   let tempDir: NodeFs.DisposableTempDir | undefined;
+   function getTempDirPath() : string {
+      assert(tempDir !== undefined, "The temporary directory has not been created.");
+      return tempDir.path; }
    before(async () => {
       const tempDirPrefix = NodePath.join(NodeOs.tmpdir(), "tedious-plus-test-");
-      tempDir = await NodeFs.mkdtemp(tempDirPrefix);
+      tempDir = await NodeFs.mkdtempDisposable(tempDirPrefix);
       await conn.open(); });
    after(async () => {
-      await conn.close();
-      await NodeFs.rm(tempDir, {recursive: true, force: true}); });
-   test("value conversion", () => testValueConversion(conn, tempDir));
-   test("array row shape", () => testArrayRowShape(conn, tempDir));
-   test("table export", () => testTableExport(conn, tempDir, "#tempTediousPlusTestExportTable", "table.jsonl"));
-   test("table export from another database", () => testTableExport(conn, tempDir, "tempdb.dbo.tediousPlusTestExportTable", "tableOtherDb.jsonl"));
-   test("table export without primary key", () => testTableExportWithoutPrimaryKey(conn, tempDir)); });
+      try {
+         await conn.close(); }
+       finally {
+         await tempDir?.remove(); }});
+   test("value conversion", () => testValueConversion(conn, getTempDirPath()));
+   test("array row shape", () => testArrayRowShape(conn, getTempDirPath()));
+   test("table export", () => testTableExport(conn, getTempDirPath(), "#tempTediousPlusTestExportTable", "table.jsonl"));
+   test("table export from another database", () => testTableExport(conn, getTempDirPath(), "tempdb.dbo.tediousPlusTestExportTable", "tableOtherDb.jsonl"));
+   test("table export without primary key", () => testTableExportWithoutPrimaryKey(conn, getTempDirPath())); });

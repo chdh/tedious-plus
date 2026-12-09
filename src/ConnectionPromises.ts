@@ -6,7 +6,7 @@
 
 import * as Tedious from "tedious";
 import * as TediousFixes from "./utils/TediousFixes.ts";
-import type {Tedious_ComboRow, Tedious_ComboRowMetadata} from "./utils/TediousFixes.ts";
+import type {Tedious_ComboRow, Tedious_ComboRowMetadata, Tedious_BulkLoadRow} from "./utils/TediousFixes.ts";
 import {AsyncRowIterator, type AsyncRowIteratorOptions} from "./AsyncRowIterator.ts";
 import * as TediousUtils from "./utils/TediousUtils.ts";
 import type {Row, RowType, ArrayRowMetadata, RequestResult} from "./utils/TediousUtils.ts";
@@ -300,3 +300,40 @@ export async function execSqlBatch (tediousConnection: Tedious.Connection, reque
    tediousConnection.execSqlBatch(request);
    const result = await requestMonitor.getResult();
    return result.rowCount; }
+
+/**
+* Inserts rows into a table using the bulk load mechanism of SQL Server.
+*
+* This is the promisified version of `Connection.execBulkLoad()`.
+*
+* Usage:
+* ```js
+* const bulkLoad = connection.newBulkLoad("MyTable", () => {});
+* bulkLoad.addColumn("id", Tedious.TYPES.Int, {nullable: false});
+* bulkLoad.addColumn("name", Tedious.TYPES.NVarChar, {length: 50, nullable: true});
+* const rows = [[1, "one"], {id: 2, name: "two"}];
+* const rowCount = await ConnectionPromises.execBulkLoad(connection, bulkLoad, rows);
+* ```
+*
+* @param tediousConnection
+*    An open Tedious connection.
+* @param bulkLoad
+*    A Tedious `BulkLoad` object created with `Connection.newBulkLoad()`, with the columns already added.
+* @param rows
+*    The rows to be inserted, as a synchronous or asynchronous iterable (e.g. an array or an async generator).
+*    Each row is either an array of column values or an object with the column names as keys.
+* @returns
+*    A promise for the number of rows inserted. The promise is rejected when the bulk load fails,
+*    including when the row source throws an error.
+*/
+export async function execBulkLoad (tediousConnection: Tedious.Connection, bulkLoad: Tedious.BulkLoad, rows: AsyncIterable<Tedious_BulkLoadRow> | Iterable<Tedious_BulkLoadRow>) : Promise<number> {
+   ConnectionMonitor.verifyIsOpen(tediousConnection);
+   const completedPromise: PromiseWithResolvers<number> = Promise.withResolvers();
+   TediousFixes.interceptBulkLoadCompletion(bulkLoad, completionHandler);
+   tediousConnection.execBulkLoad(bulkLoad, rows);
+   return await completedPromise.promise;
+   function completionHandler (error: Error | undefined | null, rowCount?: number) {
+      if (error) {
+         completedPromise.reject(error);
+         return; }
+      completedPromise.resolve(rowCount ?? 0); }}

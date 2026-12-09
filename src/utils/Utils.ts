@@ -95,3 +95,7 @@ export function toBareObject<T extends object> (obj: T) : T {
 */
 export function createUtcDate (year: number, month: number, day: number, hour = 0, minute = 0, second = 0) : Date {
    return new Date(Date.UTC(year, month - 1, day, hour, minute, second)); }
+
+/** @internal */
+export function splitComaSeparatedList (s: string) : string[] {
+   return s.split(",").map(e => e.trim()); }

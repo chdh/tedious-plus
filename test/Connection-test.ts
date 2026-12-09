@@ -106,6 +106,151 @@ async function testBasic (conn: Connection) {
    // Clean up.
    await conn.execSql(`drop table ${tempTableName}`); }
 
+// Tests Connection.bulkLoad().
+// The basic bulk load functionality is already tested for ConnectionPromises.execBulkLoad().
+async function testBulkLoad (conn: Connection) {
+   const tempTableName = "#tempTediousPlusTestConnBulkLoad";
+
+   // Create a table with nullable columns of the data types for which SQL Server reports "N" data types
+   // in the column metadata (e.g. `IntN`), with `decimal` and `numeric` columns and with string and binary columns.
+   {  const sql = `
+         drop table if exists ${tempTableName};
+         create table ${tempTableName} (
+            id                   int not null,
+            cTinyInt             tinyint,
+            cSmallInt            smallint,
+            cInt                 int,
+            cBigInt              bigint,
+            cReal                real,
+            cFloat               float,
+            cSmallMoney          smallmoney,
+            cMoney               money,
+            cSmallDateTime       smalldatetime,
+            cDateTime            datetime,
+            cBit                 bit,
+            cDecimal             decimal(10, 2),
+            cNumeric             numeric(5, 1),
+            cVarChar             varchar(10),
+            cNVarChar            nvarchar(10),
+            cNChar               nchar(3),
+            cNVarCharMax         nvarchar(max),
+            cVarBinary           varbinary(4) );`;
+      await conn.execSql(sql); }
+
+   const longString = "x".repeat(5000);
+
+   // Load all columns with array rows.
+   {  const rows = [
+         [1, 255, -32768, 2147483647, 1234567890123, 1.5, 2.25, 12.34, 123456.78,
+            new Date("2024-01-02T03:04:00Z"), new Date("2024-01-02T03:04:05.500Z"), true, 12345678.9, 1234.5,
+            "abc", "äöü€", "xyz", longString, Buffer.from([1, 2, 3])],
+         [2, ...Array(18).fill(null)] ];
+      const rowCount = await conn.bulkLoad(tempTableName, "*", rows);
+      assert(rowCount == 2); }
+
+   // Verify the loaded values.
+   {  const rows = await conn.queryRows(`select * from ${tempTableName} order by id`);
+      const expectedRows = [
+         {  id:                  1,
+            cTinyInt:            255,
+            cSmallInt:           -32768,
+            cInt:                2147483647,
+            cBigInt:             "1234567890123",                       // (Tedious returns bigint values as strings)
+            cReal:               1.5,
+            cFloat:              2.25,
+            cSmallMoney:         12.34,
+            cMoney:              123456.78,
+            cSmallDateTime:      new Date("2024-01-02T03:04:00Z"),
+            cDateTime:           new Date("2024-01-02T03:04:05.500Z"),
+            cBit:                true,
+            cDecimal:            12345678.9,
+            cNumeric:            1234.5,
+            cVarChar:            "abc",
+            cNVarChar:           "äöü€",
+            cNChar:              "xyz",
+            cNVarCharMax:        longString,
+            cVarBinary:          Buffer.from([1, 2, 3]) },
+         {  id:                  2,
+            cTinyInt:            null,
+            cSmallInt:           null,
+            cInt:                null,
+            cBigInt:             null,
+            cReal:               null,
+            cFloat:              null,
+            cSmallMoney:         null,
+            cMoney:              null,
+            cSmallDateTime:      null,
+            cDateTime:           null,
+            cBit:                null,
+            cDecimal:            null,
+            cNumeric:            null,
+            cVarChar:            null,
+            cNVarChar:           null,
+            cNChar:              null,
+            cNVarCharMax:        null,
+            cVarBinary:          null } ];
+      const expectedRowsBare = expectedRows.map(toBareObject);
+      NodeAssert.deepStrictEqual(rows, expectedRowsBare); }
+
+   // Load a subset of the columns, given as a comma-separated list with column names that differ in case
+   // from the table, with object rows that use the column names as specified.
+   {  const rows = [{ID: 3, CINT: 33, cnvarchar: "def"}];                      // eslint-disable-line @typescript-eslint/naming-convention
+      const rowCount = await conn.bulkLoad(tempTableName, "ID, CINT, cnvarchar", rows);
+      assert(rowCount == 1); }
+
+   // Load a subset of the columns, given as an array, with array rows.
+   {  const rows = [[4, 4.5]];
+      const rowCount = await conn.bulkLoad(tempTableName, ["id", "cDecimal"], rows);
+      assert(rowCount == 1); }
+
+   // Verify the values loaded into the column subsets.
+   {  const rows = await conn.queryRows(`select id, cInt, cNVarChar, cDecimal from ${tempTableName} where id >= 3 order by id`);
+      const expectedRows = [
+         {id: 3, cInt: 33,   cNVarChar: "def", cDecimal: null},
+         {id: 4, cInt: null, cNVarChar: null,  cDecimal: 4.5} ];
+      const expectedRowsBare = expectedRows.map(toBareObject);
+      NodeAssert.deepStrictEqual(rows, expectedRowsBare); }
+
+   // An unknown column name rejects the promise.
+   {  const promise = conn.bulkLoad(tempTableName, "id, xyz", [[5, 5]]);
+      const expectedError = new Error(`Column "xyz" not found in table "${tempTableName}".`);
+      await NodeAssert.rejects(promise, expectedError); }
+
+   // Clean up.
+   await conn.execSql(`drop table ${tempTableName}`); }
+
+// Tests Connection.bulkLoad() with an identity column.
+// For the data import, the identity values of the loaded rows must be kept.
+async function testBulkLoadIdentity (conn: Connection) {
+   const tempTableName = "#tempTediousPlusTestConnBulkLoadIdentity";
+
+   // Create the target table.
+   {  const sql = `
+         drop table if exists ${tempTableName};
+         create table ${tempTableName} (
+            id                   int identity(1, 1) not null,
+            s                    varchar(10) );`;
+      await conn.execSql(sql); }
+
+   // When the identity column is included in the column list, the identity values of the rows are kept.
+   // `set identity_insert on` is not necessary.
+   {  const rows = [[101, "a"], [102, "b"]];
+      const rowCount = await conn.bulkLoad(tempTableName, "id, s", rows);
+      assert(rowCount == 2); }
+   {  const rows = await conn.queryRows(`select id, s from ${tempTableName} order by id`, {rowType: "ArrayRow"});
+      NodeAssert.deepStrictEqual(rows, [[101, "a"], [102, "b"]]); }
+
+   // When the identity column is not included in the column list, new identity values are generated.
+   // They continue after the highest identity value loaded before.
+   {  const rows = [["c"]];
+      const rowCount = await conn.bulkLoad(tempTableName, "s", rows);
+      assert(rowCount == 1); }
+   {  const rows = await conn.queryRows(`select id, s from ${tempTableName} order by id`, {rowType: "ArrayRow"});
+      NodeAssert.deepStrictEqual(rows, [[101, "a"], [102, "b"], [103, "c"]]); }
+
+   // Clean up.
+   await conn.execSql(`drop table ${tempTableName}`); }
+
 // Verifies that a type argument without the corresponding `rowType` or `dataType` option is rejected at compile-time.
 // This function is never called. It is only checked by the compiler and exported to avoid an "unused" error.
 export async function testTypeArgWithoutOptions (conn: Connection) {
@@ -122,4 +267,6 @@ suite("Connection", () => {
    const conn = new Connection(connectionConfig);
    before(() => conn.open());
    after(() => conn.close());
-   test("basic functionality", () => testBasic(conn)); });
+   test("basic functionality", () => testBasic(conn));
+   test("bulk load", () => testBulkLoad(conn));
+   test("bulk load with identity column", () => testBulkLoadIdentity(conn)); });
