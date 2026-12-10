@@ -5,7 +5,10 @@
 */
 
 import {type Connection} from "../Connection.ts";
-import {type ArrayRowMetadata} from "../utils/TediousUtils.ts";
+import * as Utils from "../utils/Utils.ts";
+import * as TediousFixes from "../utils/TediousFixes.ts";
+import {type Tedious_ColumnMetadata} from "../utils/TediousFixes.ts";
+import {type ArrayRowMetadata, type BulkLoadColumnDef} from "../utils/TediousUtils.ts";
 
 const maxIdentifierLength = 128;
 
@@ -48,7 +51,12 @@ export interface ResolvedTable {
    /**
    * The prefix for the catalog views of the database that contains the table, e.g. `""`, `"[otherDb]."` or `"tempdb."`.
    */
-   catalogPrefix:                      string; }
+   catalogPrefix:                      string;
+
+   /**
+   * The table name that was passed to {@link CatalogConnExt.resolveTable}, e.g. for use in error messages.
+   */
+   originalName:                       string; }
 
 /**
 * A table, given by its name (see {@link CatalogConnExt.resolveTable}) or as an already resolved table.
@@ -142,18 +150,21 @@ export class CatalogConnExt {
          throw new Error(`No accessible user-defined table found with name "${tableName}".`); }
       if (info.isTemporary) {
          const quotedName = "tempdb.." + quoteIdentifier(info.objectPart);
-         return {objectId: info.objectId, databaseId: info.databaseId, quotedName, catalogPrefix: "tempdb."}; }
+         return {objectId: info.objectId, databaseId: info.databaseId, quotedName, catalogPrefix: "tempdb.", originalName: tableName}; }
       if (!info.schemaName || !info.objectName) {
          throw new Error(`Object name could not be retrieved for table "${tableName}".`); }
       const quotedLocalName = quoteIdentifier(info.schemaName) + "." + quoteIdentifier(info.objectName);
       if (!info.databasePart) {
-         return {objectId: info.objectId, databaseId: info.databaseId, quotedName: quotedLocalName, catalogPrefix: ""}; }
+         return {objectId: info.objectId, databaseId: info.databaseId, quotedName: quotedLocalName, catalogPrefix: "", originalName: tableName}; }
       const catalogPrefix = quoteIdentifier(info.databaseName) + ".";
       const quotedName = catalogPrefix + quotedLocalName;
-      return {objectId: info.objectId, databaseId: info.databaseId, quotedName, catalogPrefix}; }
+      return {objectId: info.objectId, databaseId: info.databaseId, quotedName, catalogPrefix, originalName: tableName}; }
 
-   // Resolves the table name if the table is not already resolved.
-   private async toResolvedTable (table: TableRef) : Promise<ResolvedTable> {
+   /**
+   * Resolves the table name if the table is not already resolved.
+   * @internal
+   */
+   public async toResolvedTable (table: TableRef) : Promise<ResolvedTable> {
       if (typeof table == "string") {
          return this.resolveTable(table); }
       return table; }
@@ -203,18 +214,37 @@ export class CatalogConnExt {
    /**
    * Returns the column metadata of a table, in the same format as the metadata of a query result.
    *
-   * The metadata is retrieved by executing `select top 0 * from <table>`.
+   * The metadata is retrieved by executing `select top 0 <columns> from <table>`.
    *
    * @param table
    *    The table name or a resolved table.
+   * @param columnNames
+   *    The names of the columns, as an array or as a comma-separated list, or `"*"` for all columns of the table.
+   *    The default is `"*"`.
    * @returns
-   *    A promise for the column metadata, in the order of the table columns.
+   *    A promise for the column metadata, in the order of the specified columns.
    */
-   public async getColumnMetadata (table: TableRef) : Promise<ArrayRowMetadata> {
+   public async getColumnMetadata (table: TableRef, columnNames?: string[] | string) : Promise<ArrayRowMetadata> {
       const resolvedTable = await this.toResolvedTable(table);
-      const sql = `select top 0 * from ${resolvedTable.quotedName}`;
+      const colsSql = genSqlForSelectList(columnNames);
+      const sql = `select top 0 ${colsSql} from ${resolvedTable.quotedName}`;
       const res = await this.connection.query(sql);
       return res.metadata; }
+
+   /**
+   * Returns the column definitions for a bulk load, derived from the column metadata of a table.
+   *
+   * @param table
+   *    The table name or a resolved table.
+   * @param columnNames
+   *    The names of the columns, as an array or as a comma-separated list, or `"*"` for all columns of the table.
+   *    The default is `"*"`.
+   * @returns
+   *    A promise for the column definitions, in the order of the specified columns.
+   */
+   public async getBulkLoadColumnDefs (table: TableRef, columnNames?: string[] | string) : Promise<BulkLoadColumnDef[]> {
+      const colMeta = await this.getColumnMetadata(table, columnNames);
+      return colMeta.map(createBulkLoadColumnDef); }
 
    //--- Drop ------------------------------------------------------------------
 
@@ -247,3 +277,27 @@ function quoteIdentifier (s: string) : string {
 function genSqlForIndexColumns (cols: IndexColumn[]) : string {
    const a = cols.map(e => quoteIdentifier(e.columnName) + (e.isDescendingKey ? " desc" : ""));
    return a.join(", "); }
+
+function genSqlForColumnNames (columnNames: string[]) : string {
+   const a = columnNames.map(quoteIdentifier);
+   return a.join(", "); }
+
+// Generates the select list for a list of column names, given as an array, as a comma-separated list or as "*".
+function genSqlForSelectList (columnNames: string[] | string | undefined) : string {
+   if (columnNames === undefined || columnNames === "*") {
+      return "*"; }
+   const names = Array.isArray(columnNames) ? columnNames : Utils.splitCommaSeparatedList(columnNames);
+   if (names.length == 0) {
+      throw new Error("No column names specified."); }
+   return genSqlForColumnNames(names); }
+
+// Creates a bulk load column definition out of the metadata of a column.
+function createBulkLoadColumnDef (meta: Tedious_ColumnMetadata) : BulkLoadColumnDef {
+   const dataType = TediousFixes.convertNullableDataType(meta.type, meta.dataLength);
+   return {
+      columnName:  meta.colName,
+      dataType:    dataType,
+      length:      TediousFixes.convertDataLengthToTypeLength(meta.dataLength, dataType),
+      precision:   meta.precision,
+      scale:       meta.scale,
+      nullable:    TediousFixes.isNullable(meta) }; }

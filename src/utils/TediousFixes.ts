@@ -27,6 +27,7 @@ export type Tedious_DataType = typeof Tedious.TYPES.Bit;
    // The type of a Tedious data type object, e.g. `Tedious.TYPES.Int`.
 
 // This interface exists as `ColumnOptions` in Tedious src/bulk-load.ts, but is not exported there.
+// It should be replaced by the Tedious type when Tedious exports it in the future.
 // Note that a `collation` option is missing which would probably be relevant for Char and VarChar columns
 // that use a different collation than the database collation.
 export interface Tedious_BulkLoadColumnOptions {

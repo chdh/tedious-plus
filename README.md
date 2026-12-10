@@ -100,7 +100,7 @@ directory for details.
 | [connExt/DataTransfer](https://github.com/chdh/tedious-plus/wiki/connExt.DataTransfer) | Data transfer functions, e.g. for exporting query results and tables. |
 | [dataTransfer/ExportMain](https://github.com/chdh/tedious-plus/wiki/dataTransfer.ExportMain) | Main module for database data export. It provides the export options and the main export function. |
 | [Index](https://github.com/chdh/tedious-plus/wiki/Index) | Main package exports. |
-| [utils/TediousUtils](https://github.com/chdh/tedious-plus/wiki/utils.TediousUtils) | Types and utility functions for result set rows, metadata, value data types and SQL parameters. |
+| [utils/TediousUtils](https://github.com/chdh/tedious-plus/wiki/utils.TediousUtils) | Types and utility functions for result set rows, metadata, value data types, SQL parameters and bulk load. |
 | [utils/Utils](https://github.com/chdh/tedious-plus/wiki/utils.Utils) | General utilities for this package. |
 
 <!-- API-MODULES:END -->

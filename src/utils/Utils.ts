@@ -97,5 +97,5 @@ export function createUtcDate (year: number, month: number, day: number, hour = 
    return new Date(Date.UTC(year, month - 1, day, hour, minute, second)); }
 
 /** @internal */
-export function splitComaSeparatedList (s: string) : string[] {
+export function splitCommaSeparatedList (s: string) : string[] {
    return s.split(",").map(e => e.trim()); }

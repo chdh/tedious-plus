@@ -213,8 +213,7 @@ async function testBulkLoad (conn: Connection) {
 
    // An unknown column name rejects the promise.
    {  const promise = conn.bulkLoad(tempTableName, "id, xyz", [[5, 5]]);
-      const expectedError = new Error(`Column "xyz" not found in table "${tempTableName}".`);
-      await NodeAssert.rejects(promise, expectedError); }
+      await NodeAssert.rejects(promise); }
 
    // Clean up.
    await conn.execSql(`drop table ${tempTableName}`); }

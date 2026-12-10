@@ -1,5 +1,5 @@
 /**
-* Types and utility functions for result set rows, metadata, value data types and SQL parameters.
+* Types and utility functions for result set rows, metadata, value data types, SQL parameters and bulk load.
 *
 * @module
 */
@@ -7,7 +7,7 @@
 import * as Tedious from "tedious";
 import {assert, createBareObject, getTypeName} from "./Utils.ts";
 import * as TediousFixes from "./TediousFixes.ts";
-import type {Tedious_ArrayRow, Tedious_ObjectRow, Tedious_ArrayRowMetadata, Tedious_ObjectRowMetadata, Tedious_DataType} from "./TediousFixes.ts";
+import type {Tedious_ArrayRow, Tedious_ObjectRow, Tedious_ArrayRowMetadata, Tedious_ObjectRowMetadata, Tedious_DataType, Tedious_BulkLoadColumnOptions} from "./TediousFixes.ts";
 
 /**
 * The result from executing an SQL request.
@@ -496,3 +496,24 @@ export function deriveParamDataTypeFromValue (value: unknown) : Tedious_DataType
    if (value instanceof Date) {
       return Tedious.TYPES.DateTime2; }
    throw new Error(`Unsupported parameter data type "${getTypeName(value)}".`); }
+
+//--- Bulk load ----------------------------------------------------------------
+
+/**
+* The definition of a column for a bulk load.
+*
+* The other fields (`length`, `precision`, `scale`, `objName`, `nullable`) are the column options of
+* the Tedious method `BulkLoad.addColumn()`. See the
+* [Tedious BulkLoad documentation](https://tediousjs.github.io/tedious/bulk-load.html).
+*/
+export interface BulkLoadColumnDef extends Tedious_BulkLoadColumnOptions {
+
+   /**
+   * The column name.
+   */
+   columnName:                         string;
+
+   /**
+   * The Tedious data type, e.g. `Tedious.TYPES.Int`.
+   */
+   dataType:                           Tedious_DataType; }
