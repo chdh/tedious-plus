@@ -391,7 +391,8 @@ export class BufferedAsyncReader implements AsyncDisposable {
          return lookahead?.line; }); }
 
    /**
-   * Reads a JSON line, e.g. of the JSON Lines format (JSONL). Blank lines are skipped.
+   * Reads a JSON line, e.g. of the JSON Lines format (JSONL).
+   * Blank lines and comment lines (starting with `//`, optionally preceded by white space) are skipped.
    *
    * @returns
    *    A promise for the value of the line, parsed with `JSON.parse()`, or `undefined` at the end of the data.
@@ -405,7 +406,8 @@ export class BufferedAsyncReader implements AsyncDisposable {
          return lookahead.json; }); }
 
    /**
-   * Returns the value of the next JSON line without consuming the line. Blank lines before it are skipped.
+   * Returns the value of the next JSON line without consuming the line.
+   * Blank lines and comment lines before it are skipped, as with `readJsonLine()`.
    *
    * @returns
    *    A promise for the value of the line, parsed with `JSON.parse()`, or `undefined` at the end of the data.
@@ -477,13 +479,14 @@ export class BufferedAsyncReader implements AsyncDisposable {
          searched = unreadBytes.length;
          await this.fill(); }}
 
-   // Returns the next non-blank line with its parsed JSON value, without consuming it. Blank lines are consumed.
+   // Returns the next line that is neither blank nor a comment line, with its parsed JSON value, without consuming it.
+   // Blank lines and comment lines before it are consumed.
    private async getJsonLookahead() : Promise<Lookahead | undefined> {
       while (true) {
          const lookahead = await this.getLookahead();
          if (!lookahead) {
             return undefined; }
-         if (!isBlank(lookahead.line)) {
+         if (!isBlank(lookahead.line) && !isCommentLine(lookahead.line)) {
             this.parseJson(lookahead);
             return lookahead; }
          this.consumeLookahead(); }}
@@ -562,3 +565,7 @@ export class BufferedAsyncReader implements AsyncDisposable {
 // Returns true if the string is empty or contains only white space.
 function isBlank (s: string) : boolean {
    return !/\S/.test(s); }
+
+// Returns true if the string starts with `//`, optionally preceded by white space.
+function isCommentLine (s: string) : boolean {
+   return /^\s*\/\//.test(s); }

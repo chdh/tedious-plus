@@ -98,4 +98,7 @@ export function createUtcDate (year: number, month: number, day: number, hour = 
 
 /** @internal */
 export function splitCommaSeparatedList (s: string) : string[] {
-   return s.split(",").map(e => e.trim()); }
+   const a = s.split(",").map(e => e.trim());
+   if (a.length == 1 && !a[0]) {
+      return []; }
+   return a; }
