@@ -1,14 +1,15 @@
 /**
-* Helper functions for JSONL export.
+* JSONL export: A row writer that converts the column values to JSON and writes one line per row.
 *
 * @internal @module
 */
 
 import {Buffer} from 'node:buffer';
 import {assert, getTypeName} from "../utils/Utils.ts";
-import {BufferedAsyncWriter} from "../io/AsyncWriter.ts";
+import {type AsyncWriter, BufferedAsyncWriter} from "../io/AsyncWriter.ts";
 import {type Tedious_ColumnMetadata} from "../utils/TediousFixes.ts";
-import {type ArrayRow, type ArrayRowMetadata, convertArrayRowToObjectRow} from "../utils/TediousUtils.ts";
+import {type ArrayRowMetadata, convertArrayRowToObjectRow} from "../utils/TediousUtils.ts";
+import {type ExportFormatTypeJsonlOptions} from "./ExportMain.ts";
 
 /**
 * Creates a header line for the JSONL array export.
@@ -18,24 +19,11 @@ import {type ArrayRow, type ArrayRowMetadata, convertArrayRowToObjectRow} from "
 * ["col1", "col2", "col3", ...]
 * ```
 */
-export function jsonArrayHeaderGenerator (metadata: ArrayRowMetadata) : string {
+function genJsonArrayHeader (metadata: ArrayRowMetadata) : string {
    const colNames = metadata.map(e => e.colName);
    const json = JSON.stringify(colNames);
    assert(json !== undefined);
    return json; }
-
-/**
-* Writes a row as a JSONL array line, e.g. `[1, "abc"]`.
-*/
-export function jsonArrayRowWriter (row: ArrayRow, _metadata: ArrayRowMetadata, out: BufferedAsyncWriter) : Promise<void> {
-   return out.writeJsonLine(row); }
-
-/**
-* Writes a row as a JSONL object line, e.g. `{"id": 1, "name": "abc"}`.
-*/
-export function jsonObjectRowWriter (row: ArrayRow, metadata: ArrayRowMetadata, out: BufferedAsyncWriter) : Promise<void> {
-   const obj = convertArrayRowToObjectRow(row, metadata);
-   return out.writeJsonLine(obj); }
 
 /**
 * Verifies that the column names are unique. This is required for the JSONL object export,
@@ -44,7 +32,7 @@ export function jsonObjectRowWriter (row: ArrayRow, metadata: ArrayRowMetadata, 
 * @throws Error
 *    If a column name occurs more than once.
 */
-export function checkUniqueColumnNames (metadata: ArrayRowMetadata) : void {
+function checkUniqueColumnNames (metadata: ArrayRowMetadata) : void {
    const colNames = new Set<string>();
    for (const colMetadata of metadata) {
       const colName = colMetadata.colName;
@@ -60,7 +48,7 @@ export function checkUniqueColumnNames (metadata: ArrayRowMetadata) : void {
 * @throws Error
 *    If the data type of the value is not supported.
 */
-export function jsonValueShaper (value: any, colMetadata: Tedious_ColumnMetadata) : any {
+function jsonExportValueShaper (value: any, colMetadata: Tedious_ColumnMetadata) : any {
    if (value === undefined || value === null) {
       return null; }
    if (isBigIntColumn(colMetadata) || typeof value == "bigint") {
@@ -94,3 +82,65 @@ function formatDateValue (value: Date, colMetadata: Tedious_ColumnMetadata) : st
       case "Date": return isoString.substring(0, 10);                          // e.g. "2026-11-16"
       case "Time": return isoString.substring(11, 23);                         // e.g. "12:34:56.789"
       default:     return isoString; }}
+
+/**
+* Writes rows of column values in the JSONL format into a byte writer.
+*
+* `init()` must be called before `write()`. `close()` also closes the underlying byte writer.
+*/
+export class JsonRowWriter implements AsyncWriter<any[]> {
+   private rowShape:                   "object" | "array";
+   private out:                        BufferedAsyncWriter;
+   private metadata:                   ArrayRowMetadata;
+
+   /**
+   * @param fileWriter
+   *    The underlying byte writer, e.g. for a file or a ZIP entry.
+   * @param metadata
+   *    The metadata of the columns, in the order of the column values passed to `write()`.
+   * @param options
+   *    The JSONL format options.
+   */
+   public constructor (fileWriter: AsyncWriter<Uint8Array>, metadata: ArrayRowMetadata, options?: ExportFormatTypeJsonlOptions) {
+      this.rowShape = options?.rowShape ?? "object";
+      this.out = new BufferedAsyncWriter(fileWriter);
+      this.metadata = metadata; }
+
+   /**
+   * Validates the options and the column names, and writes the header line for the `"array"` row shape.
+   */
+   public async init() : Promise<void> {
+      switch (this.rowShape) {
+         case "object": {
+            checkUniqueColumnNames(this.metadata);
+            break; }
+         case "array": {
+            const header = genJsonArrayHeader(this.metadata);
+            await this.out.writeLine(header);
+            break; }
+         default: {
+            throw new Error("Undefined export JSONL rowShape."); }}}
+
+   /**
+   * Writes the remaining buffered data and closes the underlying byte writer.
+   */
+   public async close() : Promise<void> {
+      await this.out.close(); }
+
+   /**
+   * Writes a row as a JSON line.
+   *
+   * @param row
+   *    The column values of the row.
+   */
+   public async write (row: any[]) : Promise<void> {
+      const metadata = this.metadata;
+      const row2 = row.map((value, i) => jsonExportValueShaper(value, metadata[i]));
+      switch (this.rowShape) {
+         case "object": {
+            const obj = convertArrayRowToObjectRow(row2, metadata);
+            await this.out.writeJsonLine(obj);
+            break; }
+         case "array": {
+            await this.out.writeJsonLine(row2);
+            break; }}}}

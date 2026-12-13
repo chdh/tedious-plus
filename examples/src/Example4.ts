@@ -1,4 +1,4 @@
-// Example for data export with exportTable().
+// Example for data export/import with exportTable() and importTable().
 
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,6 +10,7 @@ async function main() {
 
    const tempDirPrefix = path.join(os.tmpdir(), "tedious-plus-example4-");
    const tempDir = await fs.mkdtemp(tempDirPrefix);
+   const filePath = path.join(tempDir, "example4.jsonl");
    const tableName = "#temp4";
 
    await using conn = new Connection(connectionConfig);
@@ -29,14 +30,22 @@ async function main() {
    `);
 
    // Export the table.
-   const filePath = path.join(tempDir, "example4.jsonl");
    await conn.transfer.exportTable(tableName, {
          output: {type: "file", path: filePath} });
+   console.log(`Export file written to "${tempDir}".`);
+
+   // Delete the table content.
+   await conn.execSql(`
+      delete from ${tableName}
+   `);
+
+   // Re-import the content.
+   await conn.transfer.importTable(tableName, {
+         input: {type: "file", path: filePath} });
+   console.log(await conn.queryRows(`select i, s from ${tableName} order by i`));
 
    // Drop the table.
    await conn.catalog.dropTable(tableName);
-
-   console.log(`Export file written to "${tempDir}".`);
 
 }
 

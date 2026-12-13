@@ -326,6 +326,8 @@ export class Connection implements AsyncDisposable {
    *      The data types are taken from the table definition.
    *      Whether the names are case-sensitive depends on the collation of the database.
    *    - Or the column definitions, e.g. as returned by {@link CatalogConnExt.getBulkLoadColumnDefs}.
+   *
+   *    If the identity column is included, its values are kept. Otherwise, new identity values are generated.
    * @param rows
    *    The rows to be inserted, as a synchronous or asynchronous iterable (e.g. an array or an async generator).
    *    Each row is either an array of column values in the order of `columns`, or an object with the

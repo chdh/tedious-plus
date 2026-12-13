@@ -505,7 +505,7 @@ export class BufferedAsyncReader implements AsyncDisposable {
       try {
          line = textDecoder.decode(unreadBytes.subarray(0, textEnd)); }
        catch (error) {
-         throw new Error(`BufferedAsyncReader: Invalid UTF-8 encoding in line ${this.lineCount + 1}.`, {cause: error}); }
+         throw new Error(`BufferedAsyncReader: Invalid UTF-8 encoding at line ${this.lineCount + 1}.`, {cause: error}); }
       return {line, size, jsonParsed: false, json: undefined}; }
 
    private parseJson (lookahead: Lookahead) {
@@ -514,7 +514,7 @@ export class BufferedAsyncReader implements AsyncDisposable {
       try {
          lookahead.json = JSON.parse(lookahead.line); }
        catch (error) {
-         throw new Error(`BufferedAsyncReader: Invalid JSON in line ${this.lineCount + 1}: ${(error as Error).message}`, {cause: error}); }
+         throw new Error(`BufferedAsyncReader: Invalid JSON at line ${this.lineCount + 1}: ${(error as Error).message}`, {cause: error}); }
       lookahead.jsonParsed = true; }
 
    private checkLineLength (length: number) {

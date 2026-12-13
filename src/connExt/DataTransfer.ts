@@ -1,5 +1,5 @@
 /**
-* Data transfer functions, e.g. for exporting query results and tables.
+* Data transfer functions, e.g. for exporting query results and tables, and for importing tables.
 *
 * @module
 */
@@ -7,6 +7,7 @@
 import {type Connection, type BasicRequestOptions, type CommonRequestOptions} from "../Connection.ts";
 import * as TediousFixes from "../utils/TediousFixes.ts";
 import * as ExportMain from "../dataTransfer/ExportMain.ts";
+import * as ImportMain from "../dataTransfer/ImportMain.ts";
 
 /**
 * Options for {@link DataTransferConnExt.exportQuery}.
@@ -82,7 +83,7 @@ export class DataTransferConnExt {
    * ```
    *
    * @param tableName
-   *    The name of the table, e.g. `t1`, `dbo.t1`, `[otherDb].[dbo].[t1]` or `#t1`.
+   *    The name of the table, e.g. `t1`, `dbo.t1` or `#t1`.
    * @param options
    *    The output file, optional settings for the columns and the format, and request options.
    * @returns
@@ -98,4 +99,38 @@ export class DataTransferConnExt {
       const sql = `select * from ${table.quotedName}` +
          (orderByCols ? ` order by ${orderByCols}` : "");
       const rowCount = await this.exportQuery(sql, exportOptions);
+      return rowCount; }
+
+   //--- Import ----------------------------------------------------------------
+
+   /**
+   * Imports rows from a file or from an entry of a ZIP archive into an existing table.
+   *
+   * The input format is JSON Lines (JSONL), as written by {@link DataTransferConnExt.exportTable}
+   * (see {@link ImportMain.ImportFormatTypeJsonlOptions}). The columns are matched by name. Columns of the table
+   * that are not contained in the input get their default values. The values of identity columns are kept.
+   *
+   * The rows are inserted with a single bulk load. When the import fails, no rows are inserted.
+   *
+   * Usage:
+   * ```js
+   * await conn.transfer.importTable("dbo.t1", {input: {type: "file", path: "t1.jsonl"}});
+   * await conn.transfer.importTable("dbo.t2", {input: {type: "zip", zipPath: "export.zip", entryName: "t2.jsonl"}});
+   * ```
+   *
+   * The Tedious connection option `useUTC` must not be set to `false`.
+   *
+   * Supported are user-defined tables of the current database, tables of another database on the same server,
+   * and temporary tables (see `CatalogConnExt.resolveTable()`).
+   *
+   * @param tableName
+   *    The name of the table, e.g. `t1`, `dbo.t1` or `#t1`.
+   * @param options
+   *    The input file or ZIP archive entry, and optional settings for the format and the bulk load.
+   * @returns
+   *    A promise for the number of rows imported. The promise is rejected when the table is not found or the import fails.
+   */
+   public async importTable (tableName: string, options: ImportMain.ImportTableOptions) : Promise<number> {
+      TediousFixes.checkConnectionOptionsForImportExport(this.connection.tediousConnection);
+      const rowCount = await ImportMain.importTable(this.connection, tableName, options);
       return rowCount; }}

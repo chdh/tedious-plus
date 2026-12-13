@@ -245,7 +245,7 @@ suite("BufferedAsyncReader", () => {
    test("invalid JSON fails with the line number, and the line can still be read as text", async () => {
       const reader = new BufferedAsyncReader(new BlockReader("1\n\n{bad\n2\n", 4));
       NodeAssert.strictEqual(await reader.readJsonLine(), 1);
-      await NodeAssert.rejects(reader.readJsonLine(), /Invalid JSON in line 3/);
+      await NodeAssert.rejects(reader.readJsonLine(), /Invalid JSON at line 3/);
       NodeAssert.strictEqual(await reader.readLine(), "{bad");
       NodeAssert.strictEqual(await reader.readJsonLine(), 2); });
 

@@ -1,6 +1,6 @@
 # tedious-plus
 
-This package provides promises, an `AsyncIterator`, data export and conveniences for
+This package provides promises, an `AsyncIterator`, data export and import, and conveniences for
 [Tedious](https://github.com/tediousjs/tedious), the SQL Server driver for Node.js.
 
 This is an unofficial add-on package. It is not affiliated with the Tedious project.
@@ -17,8 +17,9 @@ Implemented so far:
   - `execSql()` for SQL code that does not return a result set.
   - `query()`, `queryRows()` and `queryScalar()` for queries whose result is buffered in memory.
   - `queryIterator()` for processing large result sets row by row with a `for await` loop.
-- **Data export** (`conn.transfer`): `exportQuery()` and `exportTable()` for exporting a query result or
-  a table into a JSON Lines (JSONL) file or into an entry of a ZIP archive.
+- **Data export and import** (`conn.transfer`): `exportQuery()` and `exportTable()` for exporting a query result or
+  a table into a JSON Lines (JSONL) file or into an entry of a ZIP archive, and `importTable()` for importing
+  such a file into a table.
 - **Catalog functions** (`conn.catalog`): Resolving table names, querying the primary key of a table
   and dropping tables.
 - **SQL parameters:** Parameters can be passed as an object (e.g. `{params: {id: 123}}`) or as an array
@@ -32,7 +33,6 @@ Implemented so far:
 Planned:
 
 - Promisified versions of the remaining database operations that a typical application needs.
-- Import of exported data.
 - More utility and convenience functions.
 - A connection pool.
 
@@ -68,13 +68,15 @@ const name = await conn.queryScalar("select name from t1 where id = @id",
    {params: {id: 123}, dataType: "string"});
 ```
 
-Export of a query result and of a table into JSONL files:
+Export of a query result and of a table into JSONL files, and import of a table:
 
 ```ts
 await conn.transfer.exportQuery("select * from t1 where id < 1000",
    {output: {type: "file", path: "t1.jsonl"}});
 await conn.transfer.exportTable("dbo.t2",
    {output: {type: "file", path: "t2.jsonl"}});
+await conn.transfer.importTable("dbo.t3",
+   {input: {type: "file", path: "t2.jsonl"}});
 ```
 
 More examples can be found in the [examples](https://github.com/chdh/tedious-plus/tree/main/examples) directory.
@@ -97,8 +99,9 @@ directory for details.
 | [Connection](https://github.com/chdh/tedious-plus/wiki/Connection) | This module provides an enhanced `Connection` for communicating with the database server. |
 | [ConnectionPromises](https://github.com/chdh/tedious-plus/wiki/ConnectionPromises) | Promisified wrappers for the methods of the Tedious `Connection` class. |
 | [connExt/Catalog](https://github.com/chdh/tedious-plus/wiki/connExt.Catalog) | Catalog functions for tables, e.g. for resolving table names and querying primary keys. |
-| [connExt/DataTransfer](https://github.com/chdh/tedious-plus/wiki/connExt.DataTransfer) | Data transfer functions, e.g. for exporting query results and tables. |
+| [connExt/DataTransfer](https://github.com/chdh/tedious-plus/wiki/connExt.DataTransfer) | Data transfer functions, e.g. for exporting query results and tables, and for importing tables. |
 | [dataTransfer/ExportMain](https://github.com/chdh/tedious-plus/wiki/dataTransfer.ExportMain) | Main module for database data export. It provides the export options and the main export function. |
+| [dataTransfer/ImportMain](https://github.com/chdh/tedious-plus/wiki/dataTransfer.ImportMain) | Main module for database data import. It provides the import options and the main import function. |
 | [Index](https://github.com/chdh/tedious-plus/wiki/Index) | Main package exports. |
 | [utils/TediousUtils](https://github.com/chdh/tedious-plus/wiki/utils.TediousUtils) | Types and utility functions for result set rows, metadata, value data types, SQL parameters and bulk load. |
 | [utils/Utils](https://github.com/chdh/tedious-plus/wiki/utils.Utils) | General utilities for this package. |

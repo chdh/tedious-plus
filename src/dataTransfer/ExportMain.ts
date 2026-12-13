@@ -9,8 +9,7 @@ import {type ArrayRow, type ArrayRowMetadata} from "../utils/TediousUtils.ts";
 import {type AsyncWriter} from "../io/AsyncWriter.ts";
 import {AsyncFileWriter} from "../io/AsyncFileWriter.ts";
 import {AsyncZipEntryWriter} from "../io/AsyncZipEntryWriter.ts";
-import * as ExportJson from "./ExportJson.ts";
-import {type ExportControllerOptions, ExportController, selectColumnMetadata} from "./ExportController.ts";
+import {JsonRowWriter} from "./ExportJson.ts";
 
 /**
 * Options for the selection and the order of the exported columns.
@@ -18,7 +17,7 @@ import {type ExportControllerOptions, ExportController, selectColumnMetadata} fr
 export interface ExportColumnsOptions {
 
    /**
-   * `true` to order the columns by name (case-insensitive), `false` to keep the order of the result set.
+   * `true` to order the columns by name (case-insensitive and accent-insensitive), `false` to keep the order of the result set.
    *
    * @defaultValue false
    */
@@ -33,6 +32,7 @@ export interface ExportColumnsOptions {
 
 /**
 * Options for the JSON Lines format (JSONL), with one JSON value per line.
+* The output is encoded as UTF-8, with `\n` as the line terminator.
 *
 * The column values are converted as follows:
 *
@@ -92,8 +92,6 @@ export interface ExportOutputTypeFileOptions {
 
 /**
 * Options for exporting into an entry (subfile) of a ZIP archive.
-*
-* This uses the experimental ZIP API of Node.js.
 */
 export interface ExportOutputTypeZipOptions {
 
@@ -149,10 +147,12 @@ export interface ExportOptions {
    format?:                            ExportFormatOptions;
 
    /**
-   * The output file.
+   * The output file or ZIP archive entry.
    */
    output:                             ExportOutputOptions; }
 
+// Returns the indexes of the exported columns in the order of the export,
+// or `undefined` if all columns are exported in the order of the result set.
 function createColumnSelection (metadata: ArrayRowMetadata, options?: ExportColumnsOptions) : number[] | undefined {
    if (!options?.orderByName && !options?.omitRowversion) {
       return undefined; }
@@ -164,63 +164,37 @@ function createColumnSelection (metadata: ArrayRowMetadata, options?: ExportColu
       sel.sort((a, b) => collator.compare(metadata[a].colName, metadata[b].colName)); }
    return sel; }
 
-class OutputFileController {
-   private fileWriter?:                AsyncFileWriter;
-   private zipEntryWriter?:            AsyncZipEntryWriter;
-
-   public get outputFile() : AsyncWriter<Uint8Array> {
-      return (this.fileWriter ?? this.zipEntryWriter)!; }
-
-   public async open (options: ExportOutputOptions) : Promise<void> {
-      switch (options.type) {
-         case "file": {
-            this.fileWriter = new AsyncFileWriter(options.path);
-            await this.fileWriter.open();
-            break; }
-         case "zip": {
-            let append: boolean;
-            switch (options.ifExists ?? "replaceArchive") {
-               case "replaceArchive": {
-                  append = false;
-                  break; }
-               case "addEntry": {
-                  append = true;
-                  break; }
-               default: {
-                  throw new Error("Undefined export zip ifExists option."); }}
-            this.zipEntryWriter = new AsyncZipEntryWriter(options.zipPath, options.entryName, {append});
-            await this.zipEntryWriter.open();
-            break; }
-         default: {
-            throw new Error("Undefined export output type."); }}}
-
-   public async close() : Promise<void> {
-      await this.fileWriter?.close();
-      await this.zipEntryWriter?.close(); }
-
-   public async abort (error?: unknown) : Promise<void> {
-      await this.fileWriter?.abort(error);
-      await this.zipEntryWriter?.abort(error); }}
-
-// The format-specific functions of the export controller.
-type ExportFormatHandlers = Pick<ExportControllerOptions, "headerGenerator" | "valueShaper" | "rowWriter">;
-
-function createJsonlFormatHandlers (options: ExportFormatTypeJsonlOptions | undefined, metadata: ArrayRowMetadata) : ExportFormatHandlers {
-   const valueShaper = ExportJson.jsonValueShaper;
-   switch (options?.rowShape ?? "object") {
-      case "object": {
-         ExportJson.checkUniqueColumnNames(metadata);
-         return {valueShaper, rowWriter: ExportJson.jsonObjectRowWriter}; }
-      case "array": {
-         return {valueShaper, headerGenerator: ExportJson.jsonArrayHeaderGenerator, rowWriter: ExportJson.jsonArrayRowWriter}; }
+// Creates and opens the byte writer for the output file or ZIP archive entry.
+async function createFileWriter (options: ExportOutputOptions) : Promise<Required<AsyncWriter<Uint8Array>>> {
+   switch (options.type) {
+      case "file": {
+         const fileWriter = new AsyncFileWriter(options.path);
+         await fileWriter.open();
+         return fileWriter; }
+      case "zip": {
+         let append: boolean;
+         switch (options.ifExists ?? "replaceArchive") {
+            case "replaceArchive": {
+               append = false;
+               break; }
+            case "addEntry": {
+               append = true;
+               break; }
+            default: {
+               throw new Error("Undefined export zip ifExists option."); }}
+         const zipEntryWriter = new AsyncZipEntryWriter(options.zipPath, options.entryName, {append});
+         await zipEntryWriter.open();
+         return zipEntryWriter; }
       default: {
-         throw new Error("Undefined export JSONL rowShape."); }}}
+         throw new Error("Undefined export output type."); }}}
 
-// Creates the format-specific functions and verifies that the metadata of the selected columns is compatible with the format.
-function createFormatHandlers (options: ExportFormatOptions | undefined, metadata: ArrayRowMetadata) : ExportFormatHandlers {
+// Creates and initializes the row writer for the export format.
+async function createRowWriter (fileWriter: AsyncWriter<Uint8Array>, metadata: ArrayRowMetadata, options?: ExportFormatOptions) : Promise<AsyncWriter<any[]>> {
    switch (options?.type ?? "jsonl") {
       case "jsonl": {
-         return createJsonlFormatHandlers(options, metadata); }
+         const rowWriter = new JsonRowWriter(fileWriter, metadata, options);
+         await rowWriter.init();
+         return rowWriter; }
       default: {
          throw new Error("Undefined export format type."); }}}
 
@@ -235,24 +209,28 @@ function createFormatHandlers (options: ExportFormatOptions | undefined, metadat
 * @param metadata
 *    The metadata of the columns.
 * @param options
-*    The output file and optional settings for the columns and the format.
+*    The output file or ZIP archive entry, and optional settings for the columns and the format.
 * @returns
 *    A promise for the number of rows exported.
 */
 export async function exportRows (rowSource: AsyncIterable<ArrayRow>, metadata: ArrayRowMetadata, options: ExportOptions) : Promise<number> {
-   const columnSelection = createColumnSelection(metadata, options.columns);
-   const selectedMetadata = selectColumnMetadata(metadata, columnSelection);
-   const formatHandlers = createFormatHandlers(options.format, selectedMetadata);
-   const out = new OutputFileController();
+   let fileWriter: Required<AsyncWriter<Uint8Array>> | undefined = undefined;
    try {
-      await out.open(options.output);
-      const controller = new ExportController({rowSource, metadata, columnSelection, outputFile: out.outputFile, ...formatHandlers});
-      await controller.exportData();
-      await out.close();
-      return controller.rowCount; }
+      const columnSelection = createColumnSelection(metadata, options.columns);
+      const metadataSel = columnSelection ? columnSelection.map(i => metadata[i]) : metadata;
+      fileWriter = await createFileWriter(options.output);
+      const rowWriter = await createRowWriter(fileWriter, metadataSel, options.format);
+      let rowCount = 0;
+      for await (const row of rowSource) {
+         rowCount++;
+         const row2 = columnSelection ? columnSelection.map(i => row[i]) : row;
+         await rowWriter.write(row2); }
+      await rowWriter.close();
+      await fileWriter.close();                                                // already closed by rowWriter.close(), only as a safeguard
+      return rowCount; }
     catch (error) {
       try {
-         await out.abort(error); }
+         await fileWriter?.abort(error); }
        catch {
          /* The original error takes precedence over an error of abort(). */ }
       throw error; }}

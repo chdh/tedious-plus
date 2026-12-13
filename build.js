@@ -63,7 +63,7 @@ function main2() {
          console.log("Test build completed.");
          break; }
       case "run-test": {
-         shell('node --enable-source-maps --test "tempBuildTest/test/*-test.js"');
+         shell('node --disable-warning=ExperimentalWarning --enable-source-maps --test "tempBuildTest/test/*-test.js"');
          break; }
       case "doc": {
          process.env["typeDoc_outputFormat"] = "md";
