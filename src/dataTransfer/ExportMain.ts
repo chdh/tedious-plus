@@ -165,7 +165,7 @@ function createColumnSelection (metadata: ArrayRowMetadata, options?: ExportColu
    return sel; }
 
 // Creates and opens the byte writer for the output file or ZIP archive entry.
-async function createFileWriter (options: ExportOutputOptions) : Promise<Required<AsyncWriter<Uint8Array>>> {
+async function createFileWriter (options: ExportOutputOptions) : Promise<AsyncWriter<Uint8Array>> {
    switch (options.type) {
       case "file": {
          const fileWriter = new AsyncFileWriter(options.path);
@@ -214,23 +214,15 @@ async function createRowWriter (fileWriter: AsyncWriter<Uint8Array>, metadata: A
 *    A promise for the number of rows exported.
 */
 export async function exportRows (rowSource: AsyncIterable<ArrayRow>, metadata: ArrayRowMetadata, options: ExportOptions) : Promise<number> {
-   let fileWriter: Required<AsyncWriter<Uint8Array>> | undefined = undefined;
-   try {
-      const columnSelection = createColumnSelection(metadata, options.columns);
-      const metadataSel = columnSelection ? columnSelection.map(i => metadata[i]) : metadata;
-      fileWriter = await createFileWriter(options.output);
-      const rowWriter = await createRowWriter(fileWriter, metadataSel, options.format);
-      let rowCount = 0;
-      for await (const row of rowSource) {
-         rowCount++;
-         const row2 = columnSelection ? columnSelection.map(i => row[i]) : row;
-         await rowWriter.write(row2); }
-      await rowWriter.close();
-      await fileWriter.close();                                                // already closed by rowWriter.close(), only as a safeguard
-      return rowCount; }
-    catch (error) {
-      try {
-         await fileWriter?.abort(error); }
-       catch {
-         /* The original error takes precedence over an error of abort(). */ }
-      throw error; }}
+   const columnSelection = createColumnSelection(metadata, options.columns);
+   const metadataSel = columnSelection ? columnSelection.map(i => metadata[i]) : metadata;
+   await using fileWriter = await createFileWriter(options.output);            // aborted when the export fails, also when createRowWriter() fails
+   await using rowWriter = await createRowWriter(fileWriter, metadataSel, options.format);
+   let rowCount = 0;
+   for await (const row of rowSource) {
+      rowCount++;
+      const row2 = columnSelection ? columnSelection.map(i => row[i]) : row;
+      await rowWriter.write(row2); }
+   await rowWriter.close();
+   await fileWriter.close();                                                   // already closed by rowWriter.close(), only as a safeguard
+   return rowCount; }

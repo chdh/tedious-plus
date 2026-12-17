@@ -54,7 +54,7 @@ export interface AsyncZipEntryReaderOptions {
 *   is rejected.
 * - `close()` closes the ZIP archive. It is called implicitly at the end of the scope of an `await using` declaration.
 */
-export class AsyncZipEntryReader implements Required<AsyncReader<Uint8Array>>, AsyncDisposable {
+export class AsyncZipEntryReader implements AsyncReader<Uint8Array>, AsyncDisposable {
 
    private zipFilePath:                string;
    private entryName:                  string;

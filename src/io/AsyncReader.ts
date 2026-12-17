@@ -37,10 +37,14 @@ export interface AsyncReader<T> {
    * releasing resources that have not yet been released. Users of a reader, such as
    * {@link AsyncReaderIterator}, may therefore call it whenever they are done with the reader,
    * regardless of how the reading ended.
-   *
-   * Optional, for readers that do not need to release anything.
    */
-   close?() : Promise<void>; }
+   close() : Promise<void>;
+
+   /**
+   * Closes the reader, like `close()`. Called implicitly at the end of the scope of an `await using`
+   * declaration.
+   */
+   [Symbol.asyncDispose]() : Promise<void>; }
 
 //--- Iterator -> Reader -------------------------------------------------------
 
@@ -209,13 +213,13 @@ export class AsyncReaderIterator<T> implements AsyncIteratorObject<T> {
        catch (error) {
          this.finished = true;
          try {
-            await this.reader.close?.(); }
+            await this.reader.close(); }
           catch {
             /* The error of read() takes precedence over an error of close(). */ }
          throw error; }
       if (value === undefined) {
          this.finished = true;
-         await this.reader.close?.();
+         await this.reader.close();
          return {done: true, value: undefined}; }
       return {done: false, value}; }
 
@@ -227,7 +231,7 @@ export class AsyncReaderIterator<T> implements AsyncIteratorObject<T> {
    public async return() : Promise<IteratorResult<T, undefined>> {
       if (!this.finished) {
          this.finished = true;
-         await this.reader.close?.(); }
+         await this.reader.close(); }
       return {done: true, value: undefined}; }
 
    /**
@@ -428,7 +432,7 @@ export class BufferedAsyncReader implements AsyncDisposable {
       this.position  = 0;
       this.bufferEnd = 0;
       this.lookahead = undefined;
-      await this.reader.close?.(); }
+      await this.reader.close(); }
 
    /**
    * Closes the reader. Called implicitly at the end of the scope of an `await using` declaration.

@@ -63,7 +63,7 @@ export interface AsyncZipEntryWriterOptions {
 * - `abort()` is called implicitly at the end of the scope of an `await using` declaration.
 *   After `close()`, this has no effect.
 */
-export class AsyncZipEntryWriter implements Required<AsyncWriter<Uint8Array>>, AsyncDisposable {
+export class AsyncZipEntryWriter implements AsyncWriter<Uint8Array>, AsyncDisposable {
 
    private zipFilePath:                string;
    private entryName:                  string;

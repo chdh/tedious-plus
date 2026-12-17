@@ -91,13 +91,13 @@ export class AsyncPipe<T> implements Disposable {
    /**
    * The write end of the pipe, for the producer.
    */
-   public get writer() : Required<AsyncWriter<T>> {
+   public get writer() : AsyncWriter<T> {
       return this._writer; }
 
    /**
    * The read end of the pipe, for procedural reading by the consumer.
    */
-   public get reader() : Required<AsyncReader<T>> {
+   public get reader() : AsyncReader<T> {
       return this._reader; }
 
    /**
@@ -133,7 +133,7 @@ export class AsyncPipe<T> implements Disposable {
 //--- Writer and reader --------------------------------------------------------
 
 // Internal class for the write end of the pipe.
-class PipeWriter<T> implements Required<AsyncWriter<T>> {
+class PipeWriter<T> implements AsyncWriter<T> {
 
    private controller:                 PipeController<T>;
 
@@ -152,10 +152,13 @@ class PipeWriter<T> implements Required<AsyncWriter<T>> {
 
    public abort (error?: unknown) : Promise<void> {
       this.controller.abort(error ?? new Error("AsyncPipe: Aborted by the writer."));
-      return Promise.resolve(); }}
+      return Promise.resolve(); }
+
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.abort(); }}
 
 // Internal class for the read end of the pipe.
-class PipeReader<T> implements Required<AsyncReader<T>> {
+class PipeReader<T> implements AsyncReader<T> {
 
    private controller:                 PipeController<T>;
 
@@ -167,7 +170,10 @@ class PipeReader<T> implements Required<AsyncReader<T>> {
 
    public close() : Promise<void> {
       this.controller.closeReader();
-      return Promise.resolve(); }}
+      return Promise.resolve(); }
+
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.close(); }}
 
 //--- Controller ---------------------------------------------------------------
 

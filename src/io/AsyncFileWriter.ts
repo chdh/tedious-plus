@@ -53,7 +53,7 @@ export interface AsyncFileWriterOptions {
 * - `abort()` is called implicitly at the end of the scope of an `await using` declaration.
 *   After `close()`, this has no effect.
 */
-export class AsyncFileWriter implements Required<AsyncWriter<Uint8Array>>, AsyncDisposable {
+export class AsyncFileWriter implements AsyncWriter<Uint8Array>, AsyncDisposable {
 
    private filePath:                   string;
    private append:                     boolean;

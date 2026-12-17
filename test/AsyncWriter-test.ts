@@ -11,6 +11,7 @@ class TestWriter implements AsyncWriter<Uint8Array> {
 
    public  blocks:                     Uint8Array[] = [];
    public  closeCount:                 number = 0;
+   public  abortErrors:                unknown[] = [];
    public  holdWrites:                 boolean = false;
    public  failWrite:                  boolean = false;
    private pendingWrite:               PromiseWithResolvers<void> | undefined;
@@ -27,18 +28,17 @@ class TestWriter implements AsyncWriter<Uint8Array> {
       this.closeCount++;
       return Promise.resolve(); }
 
+   public abort (error?: unknown) : Promise<void> {
+      this.abortErrors.push(error);
+      return Promise.resolve(); }
+
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.abort(); }
+
    // Resolves a pending write and stops holding subsequent writes.
    public release() {
       this.holdWrites = false;
       this.pendingWrite?.resolve(); }}
-
-class AbortableTestWriter extends TestWriter {
-
-   public  abortErrors:                unknown[] = [];
-
-   public abort (error?: unknown) : Promise<void> {
-      this.abortErrors.push(error);
-      return Promise.resolve(); }}
 
 function bytes (length: number, start: number = 0) : Uint8Array {
    return Uint8Array.from({length}, (_, i) => (start + i) & 0xFF); }
@@ -191,7 +191,7 @@ suite("BufferedAsyncWriter close and abort", () => {
       NodeAssert.strictEqual(target.closeCount, 1); });
 
    test("abort() discards the buffered bytes and aborts the underlying writer", async () => {
-      const target = new AbortableTestWriter();
+      const target = new TestWriter();
       const writer = new BufferedAsyncWriter(target);
       await writer.writeLine("a");
       const error = new Error("producer failed");
@@ -202,16 +202,8 @@ suite("BufferedAsyncWriter close and abort", () => {
       NodeAssert.deepStrictEqual(target.abortErrors, [error]);
       NodeAssert.strictEqual(target.closeCount, 0); });
 
-   test("abort() closes an underlying writer that does not support abort()", async () => {
-      const target = new TestWriter();
-      const writer = new BufferedAsyncWriter(target);
-      await writer.writeLine("a");
-      await writer.abort();
-      NodeAssert.deepStrictEqual(target.blocks, []);
-      NodeAssert.strictEqual(target.closeCount, 1); });
-
    test("abort() stops a pending operation", async () => {
-      const target = new AbortableTestWriter();
+      const target = new TestWriter();
       target.holdWrites = true;
       const writer = new BufferedAsyncWriter(target, {blockSize: 16});
       const line = writer.writeLine("x".repeat(40));                           // needs 3 blocks

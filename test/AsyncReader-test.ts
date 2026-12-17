@@ -42,7 +42,10 @@ class TestReader implements AsyncReader<number> {
    public async close() : Promise<void> {
       this.closeCount++;
       if (this.options.failClose) {
-         throw new Error("close failed"); }}}
+         throw new Error("close failed"); }}
+
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.close(); }}
 
 async function collect<T> (iterable: AsyncIterable<T>) : Promise<T[]> {
    const values: T[] = [];
@@ -73,6 +76,12 @@ class BlockReader implements AsyncReader<Uint8Array> {
       const block = this.data.slice(this.position, this.position + this.blockSize);
       this.position += block.length;
       return block; }
+
+   public close() : Promise<void> {
+      return Promise.resolve(); }
+
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.close(); }
 
    // Resolves a pending read and stops holding subsequent reads.
    public release() {

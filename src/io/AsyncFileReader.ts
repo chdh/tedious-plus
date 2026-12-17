@@ -50,7 +50,7 @@ export interface AsyncFileReaderOptions {
 *   is rejected.
 * - `close()` closes the file. It is called implicitly at the end of the scope of an `await using` declaration.
 */
-export class AsyncFileReader implements Required<AsyncReader<Uint8Array>>, AsyncDisposable {
+export class AsyncFileReader implements AsyncReader<Uint8Array>, AsyncDisposable {
 
    private filePath:                   string;
    private blockSize:                  number;

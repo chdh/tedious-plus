@@ -53,12 +53,19 @@ export interface AsyncWriter<T> {
    * `close()`. In these cases it must succeed without further effect, apart from releasing resources
    * that have not yet been released.
    *
-   * Optional, for writers that do not support aborting.
-   *
    * @param error
    *    The error that caused the abort. Can be passed on by the writer to the underlying target.
    */
-   abort? (error?: unknown) : Promise<void>; }
+   abort (error?: unknown) : Promise<void>;
+
+   /**
+   * Aborts the writer, like `abort()`, unless it has already been closed. Called implicitly at the end
+   * of the scope of an `await using` declaration.
+   *
+   * The writing must therefore be completed by an explicit call of `close()`. When the scope is exited
+   * by an exception, the incomplete output is not completed.
+   */
+   [Symbol.asyncDispose]() : Promise<void>; }
 
 //--- Buffered writer ----------------------------------------------------------
 
@@ -107,12 +114,11 @@ const textEncoder = new TextEncoder();
 * - Only one operation may be pending at a time. A call before the promise of the previous call has settled
 *   is rejected.
 * - `close()` sends the remaining buffered bytes and closes the underlying writer.
-* - `abort()` discards the buffered bytes and aborts the underlying writer. If the underlying writer does not
-*   support `abort()`, it is closed instead.
+* - `abort()` discards the buffered bytes and aborts the underlying writer.
 * - `abort()` is called implicitly at the end of the scope of an `await using` declaration.
 *   After `close()`, this has no effect.
 */
-export class BufferedAsyncWriter implements Required<AsyncWriter<Uint8Array>>, AsyncDisposable {
+export class BufferedAsyncWriter implements AsyncWriter<Uint8Array>, AsyncDisposable {
 
    private writer:                     AsyncWriter<Uint8Array>;
    private blockSize:                  number;
@@ -191,7 +197,6 @@ export class BufferedAsyncWriter implements Required<AsyncWriter<Uint8Array>>, A
 
    /**
    * Discards the buffered bytes and aborts the underlying writer.
-   * If the underlying writer does not support `abort()`, it is closed instead.
    *
    * @param error
    *    The error that caused the abort. It is passed on to the underlying writer.
@@ -202,10 +207,7 @@ export class BufferedAsyncWriter implements Required<AsyncWriter<Uint8Array>>, A
       this.aborted = true;
       this.block = undefined;
       this.used = 0;
-      if (this.writer.abort) {
-         await this.writer.abort(error); }
-       else {
-         await this.writer.close(); }}
+      await this.writer.abort(error); }
 
    /**
    * Aborts the writer, unless it has already been closed.

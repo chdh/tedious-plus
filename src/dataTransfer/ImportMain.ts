@@ -149,7 +149,7 @@ export interface ImportTableOptions {
 
 const defaultBulkLoadTimeoutMs = 3600 * 1000;
 
-async function createInputFile (options: ImportInputOptions) : Promise<Required<AsyncReader<Uint8Array>>> {
+async function createInputFile (options: ImportInputOptions) : Promise<AsyncReader<Uint8Array>> {
    switch (options.type) {
       case "file": {
          const fileReader = new AsyncFileReader(options.path);
@@ -163,7 +163,7 @@ async function createInputFile (options: ImportInputOptions) : Promise<Required<
          throw new Error("Undefined import input type."); }}}
 
 /** @internal */
-export interface RowSource extends Required<AsyncReader<any[]>> {
+export interface RowSource extends AsyncReader<any[]> {
    columnNames:                        string[];                               // column names of the input data source
    rowCount:                           number;                                 // intended for future progress indicator
    setColumnDefs (columnDefs: BulkLoadColumnDef[]) : void; }                   // sets the column definitions of the database table, must be called before read()
@@ -201,29 +201,12 @@ function genBulkLoadOptions (options?: ImportBulkLoadOptions) : BulkLoadOptions 
 *    A promise for the number of rows imported.
 */
 export async function importTable (conn: Connection, table: TableRef, options: ImportTableOptions) : Promise<number> {
-   let inputFile: Required<AsyncReader<Uint8Array>> | undefined = undefined;
-   let rowSource: RowSource | undefined = undefined;
-   try {
-      inputFile = await createInputFile(options.input);
-      rowSource = await createRowSource(inputFile, options.format);
-      const columnNames = rowSource.columnNames;
-      const resolvedTable = await conn.catalog.toResolvedTable(table);
-      const columnDefs = await conn.catalog.getBulkLoadColumnDefs(resolvedTable, columnNames);
-      rowSource.setColumnDefs(columnDefs);
-      const rowSourceIterator = new AsyncReaderIterator(rowSource);
-      const bulkLoadOptions = genBulkLoadOptions(options.bulkLoad);
-      const rowCount = await conn.bulkLoad(resolvedTable, columnDefs, rowSourceIterator, bulkLoadOptions);
-      await rowSource.close();
-      await inputFile.close();                                                 // already closed by rowSource.close(), only as a safeguard
-      return rowCount; }
-    catch (error) {
-      await closeAfterError(rowSource);
-      await closeAfterError(inputFile);                                        // also needed when createRowSource() has failed
-      throw error; }}
-
-// Closes a reader after an error.
-async function closeAfterError (reader: AsyncReader<unknown> | undefined) : Promise<void> {
-   try {
-      await reader?.close?.(); }
-    catch {
-      /* The original error takes precedence over an error of close(). */ }}
+   await using inputFile = await createInputFile(options.input);               // also closed when createRowSource() fails
+   await using rowSource = await createRowSource(inputFile, options.format);
+   const columnNames = rowSource.columnNames;
+   const resolvedTable = await conn.catalog.toResolvedTable(table);
+   const columnDefs = await conn.catalog.getBulkLoadColumnDefs(resolvedTable, columnNames);
+   rowSource.setColumnDefs(columnDefs);
+   const rowSourceIterator = new AsyncReaderIterator(rowSource);
+   const bulkLoadOptions = genBulkLoadOptions(options.bulkLoad);
+   return await conn.bulkLoad(resolvedTable, columnDefs, rowSourceIterator, bulkLoadOptions); }

@@ -128,6 +128,22 @@ export class JsonRowWriter implements AsyncWriter<any[]> {
       await this.out.close(); }
 
    /**
+   * Discards the buffered data and aborts the underlying byte writer.
+   *
+   * @param error
+   *    The error that caused the abort. It is passed on to the underlying byte writer.
+   */
+   public async abort (error?: unknown) : Promise<void> {
+      await this.out.abort(error); }
+
+   /**
+   * Aborts the writer, unless it has already been closed.
+   * Called implicitly at the end of the scope of an `await using` declaration.
+   */
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.abort(); }
+
+   /**
    * Writes a row as a JSON line.
    *
    * @param row

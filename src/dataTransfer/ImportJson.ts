@@ -111,7 +111,13 @@ export class JsonLinesReader implements AsyncReader<any[]> {
    * Closes the underlying reader.
    */
    public close() : Promise<void> {
-      return this.reader.close(); }}
+      return this.reader.close(); }
+
+   /**
+   * Closes the reader. Called implicitly at the end of the scope of an `await using` declaration.
+   */
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.close(); }}
 
 // Converts a JSON value, which is not `null`, into a value for Tedious.
 type ValueConverter = (value: unknown) => unknown;
@@ -263,6 +269,9 @@ export class JsonRowSource implements RowSource {
 
    public close() : Promise<void> {
       return this.reader.close(); }
+
+   public [Symbol.asyncDispose]() : Promise<void> {
+      return this.close(); }
 
    private convertValue (value: unknown, columnIndex: number) : unknown {
       if (value === undefined || value === null) {
