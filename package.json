@@ -1,6 +1,6 @@
 {
    "name": "tedious-plus",
-   "version": "0.4.0",
+   "version": "0.5.0",
    "description": "Promises, AsyncIterator, data export and import, SQL scripts, and conveniences for Tedious.",
    "keywords": [
       "tedious",
