@@ -81,10 +81,11 @@ export class ConnectionMonitor {
 //--- Request monitor ----------------------------------------------------------
 
 // An internal class that tracks the state of a Tedious request.
+// Without a row type, the metadata and the rows are not collected.
 class RequestMonitor<RT extends RowType = RowType> {
 
    private request:                    Tedious.Request;
-   private rowType:                    RT;
+   private rowType:                    RT | undefined;                         // undefined if the metadata and the rows are not collected
    private requestCompleted:           boolean;
    private resultSetNo:                number;
    public  metadata:                   ArrayRowMetadata;
@@ -95,16 +96,17 @@ class RequestMonitor<RT extends RowType = RowType> {
 
    public constructor (request: Tedious.Request);
    public constructor (request: Tedious.Request, rowType: RT);
-   public constructor (request: Tedious.Request, rowType: RowType = "ObjectRow") {
+   public constructor (request: Tedious.Request, rowType?: RowType) {
       this.request = request;
-      this.rowType = <RT>rowType;
+      this.rowType = <RT | undefined>rowType;
       this.requestCompleted = false;
       this.resultSetNo = 0;
       this.metadata = [];
       this.rows = [];
       this.rowCount = 0;
       this.completedPromise = Promise.withResolvers();
-      this.addEventListeners();
+      if (rowType) {
+         this.addEventListeners(); }
       TediousFixes.interceptRequestCompletion(request, this.requestCompletionHandler); }
 
    public async getResult() : Promise<RequestResult<RT>> {
@@ -146,7 +148,7 @@ class RequestMonitor<RT extends RowType = RowType> {
       if (!Array.isArray(tediousRow)) {
          this.abortWithError("Unsupported row data format, probably because config.options.useColumnNames is set.");
          return; }
-      const row = TediousUtils.convertTediousArrayRow(tediousRow, this.rowType);
+      const row = TediousUtils.convertTediousArrayRow(tediousRow, this.rowType!);
       this.rows.push(row); };
 
    //--- Request completion ----------------------------------------------------
@@ -286,6 +288,8 @@ export function execSqlIterator (tediousConnection: Tedious.Connection, request:
 * Changed settings and local temporary tables (`#tmp`) persist in the session across batches.
 *
 * SQL parameters are not supported with `execSqlBatch()`.
+*
+* Rows of result sets are discarded as they arrive.
 *
 * @param tediousConnection
 *    An open Tedious connection.

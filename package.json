@@ -1,7 +1,7 @@
 {
    "name": "tedious-plus",
    "version": "0.4.0",
-   "description": "Promises, AsyncIterator, data export and import, and conveniences for Tedious.",
+   "description": "Promises, AsyncIterator, data export and import, SQL scripts, and conveniences for Tedious.",
    "keywords": [
       "tedious",
       "mssql",
@@ -13,7 +13,8 @@
       "export",
       "import",
       "jsonl",
-      "bulk-load"
+      "bulk-load",
+      "sql-script"
    ],
    "license": "MIT",
    "homepage": "https://github.com/chdh/tedious-plus",

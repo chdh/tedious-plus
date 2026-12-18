@@ -15,6 +15,7 @@ import * as ConnectionPromises from "./ConnectionPromises.ts";
 import {AsyncRowIterator, type AsyncRowIteratorOptions} from "./AsyncRowIterator.ts";
 import {CatalogConnExt, type TableRef} from "./connExt/Catalog.ts";
 import {DataTransferConnExt} from "./connExt/DataTransfer.ts";
+import {SqlScriptConnExt} from "./connExt/SqlScript.ts";
 
 /**
 * Options that are common to all request methods of {@link Connection}.
@@ -87,6 +88,7 @@ export class Connection implements AsyncDisposable {
    private _tediousConnection:         Tedious.Connection;
    private _catalog?:                  CatalogConnExt;
    private _transfer?:                 DataTransferConnExt;
+   private _sqlScript?:                SqlScriptConnExt;
 
    /**
    * Creates a `Connection` object. The connection is not yet opened.
@@ -116,6 +118,14 @@ export class Connection implements AsyncDisposable {
    public get transfer() : DataTransferConnExt {
       this._transfer ??= new DataTransferConnExt(this);
       return this._transfer; }
+
+   /**
+   * Functions for executing SQL scripts.
+   * See {@link SqlScriptConnExt}.
+   */
+   public get sqlScript() : SqlScriptConnExt {
+      this._sqlScript ??= new SqlScriptConnExt(this);
+      return this._sqlScript; }
 
    /**
    * The underlying Tedious `Connection` object.

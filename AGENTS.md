@@ -22,6 +22,9 @@ replaced by Node.js Web Streams. Whether they will be moved into a separate pack
 
 - Prefer creating general purpose functions where appropriate instead of scrambling multiple
   functionalities into a single statement or a single function.
+- Where it makes sense, separate a major general purpose function from the module of a specific feature and put it
+  into a general module (e.g. `readTextFile()` in `utils/Utils.ts`, used by the SQL scripts feature). Such a function
+  must not contain feature-specific parts, e.g. in its error messages.
 - Split complex expressions into several statements, so that each statement performs only one
   significant operation (e.g. an `await`, a call with side effects, or a callback). Give
   intermediate values descriptive names. Prefer `async`/`await` with `try`/`catch` over
@@ -56,6 +59,14 @@ The codebase uses a distinctive, consistent style enforced partly by ESLint. Mat
   additional space, so that the closing brace of the preceding block remains appended to it.
 - Sections within a module are introduced by a separator comment, padded with dashes to column 80.
 
+## Tests
+
+- Check error messages with `{message: /^...$/}` or with a validation function, not with a bare regex.
+  `NodeAssert.rejects()` and `NodeAssert.throws()` match a bare regex against `String(error)`, which starts with
+  `"Error: "`. `NodeAssert.throws()` does not return the error.
+- The ESLint rule `no-template-curly-in-string` is enabled: Text containing `${...}` (e.g. SQL scripts with
+  expressions in tests) must be written as a template literal with `\${`.
+
 ## Documentation
 
 - Document the normal use of the API. Don't document exotic special cases and edge-case behavior
@@ -64,6 +75,9 @@ The codebase uses a distinctive, consistent style enforced partly by ESLint. Mat
 - Avoid overdocumentation. Keep doc comments short and focused on what a typical user needs to know.
 
 ## Code reviews
+
+The design notes in `doc/design` explain the reasons for the design decisions of features. A decision that is
+recorded and justified there should not be reported as an issue in code reviews.
 
 The following known and accepted issues should not be reported in code reviews:
 

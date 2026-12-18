@@ -14,3 +14,4 @@ Example programs:
 - `Example2.ts`: An overview of the methods of the `Connection` class.
 - `Example3.ts`: An example for exporting a query result.
 - `Example4.ts`: An example for exporting and importing a table.
+- `Example5.ts`: An example for executing SQL scripts, with the script file `Example5.sql`.

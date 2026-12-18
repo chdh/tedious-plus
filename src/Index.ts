@@ -8,6 +8,7 @@ export {type AsyncRowIteratorOptions, AsyncRowIterator} from "./AsyncRowIterator
 export {type BasicRequestOptions, type CommonRequestOptions, type QueryOptions, type QueryScalarOptions, type QueryIteratorOptions, type BulkLoadOptions, Connection} from "./Connection.ts";
 export {type IndexColumn, type ResolvedTable, type TableRef, CatalogConnExt} from "./connExt/Catalog.ts";
 export {type ExportQueryOptions, type ExportTableOptions, DataTransferConnExt} from "./connExt/DataTransfer.ts";
+export {type SqlScriptOptions, type SqlScriptFileOptions, SqlScriptConnExt} from "./connExt/SqlScript.ts";
 export * as ConnectionPromises from "./ConnectionPromises.ts";
 export type {ExportOptions, ExportColumnsOptions, ExportFormatOptions, ExportFormatTypeJsonlOptions, ExportOutputOptions, ExportOutputTypeFileOptions, ExportOutputTypeZipOptions} from "./dataTransfer/ExportMain.ts";
 export type {ImportTableOptions, ImportFormatOptions, ImportFormatTypeJsonlOptions, ImportInputOptions, ImportInputTypeFileOptions, ImportInputTypeZipOptions, ImportBulkLoadOptions} from "./dataTransfer/ImportMain.ts";
